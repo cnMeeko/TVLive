@@ -17,35 +17,55 @@ jobs:
 
       - name: Replace tree with upstream v1.8.3 source
         run: |
-          set -e
+          set -eo pipefail
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
-          curl -fsSL -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
+          curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
           unzip -q /tmp/src.zip -d /tmp/src
           cp -a /tmp/src/NativeWasmTv-master/. .
-          echo "files: $(find . -type f ! -path './.git/*' | wc -l)"
+          echo "files: $(find . -type f | wc -l)"
 
       - name: Apply TVLive patch
         run: |
-          set -e
+          set -eo pipefail
           base64 -d .github/tvlive/tvlive-183.patch.gz.b64 | gunzip > /tmp/tvlive.patch
-          wc -c /tmp/tvlive.patch
-          sha256sum /tmp/tvlive.patch
-          test "$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)" = "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96"
-          git apply --whitespace=nowarn -v /tmp/tvlive.patch
-          echo "merged entries: $(grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt || true)"
-          grep -n 'com.cnmeeko.tvlive' app/build.gradle | head -2
-          grep -n 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java | head -2
+          ACT=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)
+          echo "patch bytes: $(wc -c < /tmp/tvlive.patch) sha256: $ACT"
+          if [ "$ACT" != "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96" ]; then
+            echo "::error::PATCH SHA MISMATCH: $ACT"
+            exit 1
+          fi
+          if ! OUT=$(git apply --whitespace=nowarn -v /tmp/tvlive.patch 2>&1); then
+            echo "::error::GIT APPLY FAILED: $(echo "$OUT" | tail -15 | tr '\n' '|')"
+            exit 1
+          fi
+          echo "$OUT"
+          GRP=$(grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt || true)
+          PKG=$(grep -c 'com.cnmeeko.tvlive' app/build.gradle || true)
+          PANEL=$(grep -c 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java || true)
+          echo "merged_entries=$GRP pkg_hits=$PKG panel_hits=$PANEL"
+          if [ "$GRP" -lt 80 ] || [ "$PKG" -lt 1 ] || [ "$PANEL" -lt 2 ]; then
+            echo "::error::PATCH APPLIED BUT CHECKS FAILED g=$GRP p=$PKG h=$PANEL"
+            exit 1
+          fi
 
       - name: Commit
         run: |
-          set -e
+          set -eo pipefail
           git config user.name cnMeeko
           git config user.email cnMeeko@users.noreply.github.com
           git add -A -f -- . ':!.github/workflows'
-          git status --short | head -5 || true
-          if OUT=$(git commit -m "Seed: upstream v1.8.3 source + TVLive patch" 2>&1); then echo "$OUT"; else echo "::error::COMMIT FAILED: $(echo "$OUT" | tr '\n' '|' | cut -c1-900)"; exit 1; fi
+          echo "staged: $(git diff --cached --name-only | wc -l)"
+          if ! OUT=$(git commit -m "Seed: upstream v1.8.3 source + TVLive patch" 2>&1); then
+            echo "::error::COMMIT FAILED: $(echo "$OUT" | tail -8 | tr '\n' '|')"
+            exit 1
+          fi
+          echo "$OUT"
 
       - name: Push
         run: |
-          set -e
-          if OUT=$(git push origin HEAD:main 2>&1); then echo "$OUT"; else echo "::error::PUSH FAILED: $(echo "$OUT" | tr '\n' '|' | cut -c1-900)"; exit 1; fi
+          set -eo pipefail
+          if ! OUT=$(git push origin HEAD:main 2>&1); then
+            echo "::error::PUSH FAILED: $(echo "$OUT" | tail -8 | tr '\n' '|')"
+            exit 1
+          fi
+          echo "$OUT"
