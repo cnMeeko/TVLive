@@ -1,35 +1,109 @@
-# nTv
+# TVLive
 
-面向 Android 电视、电视盒子、平板和手机的横屏直播播放器，支持 Android 4.0 及以上系统。
+基于原作者 [buhanzhe/NativeWasmTv](https://github.com/buhanzhe/NativeWasmTv)（nTv）1.8.3 源码二次开发的 Android 电视直播播放器。改造版仓库：[cnMeeko/TVLive](https://github.com/cnMeeko/TVLive)。
 
-[English](README.en.md) · [GitHub 下载](https://github.com/buhanzhe/NativeWasmTv/releases) · [夸克网盘](https://pan.quark.cn/s/a0395f56abae)
+当前版本 **1.8.5**，包名 `com.cnmeeko.tvlive`，可与原版 nTv 共存安装。
 
-## 功能
+> **致敬原作者**：播放器内核、网页管理、投屏接收、节目单与回看等基础能力均由 buhanzhe 原创开发并以 GPLv3 开源，本项目只是在其基础上做了若干本地化改造。使用与再分发时请一并遵守 [GPLv3](LICENSE) 与 [版权与使用说明](COPYRIGHT.md)。
 
-- IJK 播放、多线路切换、清晰度选择与硬件/软件解码。
-- 遥控器、触摸操作、网页管理和手机飞鼠。
-- M3U、M3U8、TXT 频道源，节目单与 IPTV 回看。
-- 系统 WebView、网页嗅探和用户脚本；bro 与全量包另含轻量内核。
-- 接收投屏、主题切换、开机启动与在线更新。
+## 相对原版的改动
 
-## 安装
+- 内置频道合并为单分组「我的频道」，开机即按 1、2、3… 连续编号。
+- 「频道配置」新增**合并同频道线路**开关，说明见下文。
+- 遥控器**菜单键**弹出的二维码，5 秒后自动收起（原版不会自动退出）。
+- 包名改为 `com.cnmeeko.tvlive`，安装包与原版互不冲突。
+- 局域网管理端口固定为 **9999**。
+- OTA 升级指向本仓库的 Release，不再指向原作者仓库。
+- 使用仓库内固定签名构建，OTA 覆盖安装不会因签名变化失败。
 
-从下载页选择对应架构的 APK，覆盖安装可保留频道和设置。
+## 下载与安装
 
-普通包提供 ARM32、ARM64、x86 版本；轻量内核版提供 `ntv_bro.apk`（ARM32）和 `ntv_bro64.apk`（ARM64）。`ntv_full.apk` 包含上述三种架构及轻量内核。所有发布包均不含 H5E 库。ARM64 包需要 Android 5.0 及以上系统。
+| 架构 | 文件 | 适用设备 |
+| --- | --- | --- |
+| ARM32 | `nTv.apk` | 绝大多数电视盒子、老电视（推荐先试这个） |
+| ARM64 | `nTv64.apk` | 64 位芯片的电视/盒子，Android 5.0 及以上 |
 
-## 文档
+下载地址：<https://github.com/cnMeeko/TVLive/releases/latest>
 
-- [使用指南](docs/user-guide.md)：遥控器、触摸、网页管理、频道密码、回看与常见问题。
-- [构建与内核说明](docs/building.md)：源码构建、安装包区别、签名、升级清单与站点脚本。
-- [投屏接收端说明](docs/receiver-only.md) · [CJS 插件开发](docs/cjs-plugin.md)。
+安装方式任选：
 
-普通三包可独立构建，不需要私有 `browser-core`；Windows 可运行 `build-release.bat`。bro 与全量包缺少授权内核或签名不匹配时自动跳过，详见构建文档。
+- **U 盘**：把 APK 拷到 U 盘，插到电视上用文件管理器安装，系统提示“未知来源”需允许。
+- **电视浏览器**：在电视上打开上面的下载页，直接点 APK 安装。
+- **ADB**：`adb connect <电视IP>:5555` 后 `adb install -r nTv.apk`。
 
-## 交流与许可
+覆盖安装可保留频道、分组与设置；从原版 nTv 换到本版属于不同包名，需要重新添加频道源。
 
-[内测QQ群：1121401707](https://qm.qq.com/q/abYSrBCq52) · [Linux.do](https://linux.do/u/buhanzhe) · [恩山论坛](https://www.right.com.cn/forum/thread-8484303-1-1.html)
+## 使用说明
 
-[nTv 插件与频道订阅](https://github.com/buhanzhe/ntv-plugin) 独立维护，可通过频道地址加载。
+### 首次启动
 
-Copyright (C) 2026 buhanzhe and contributors. 原创代码采用 [GPLv3](LICENSE)（`GPL-3.0-only`）；再分发的版权、许可和完整对应源码义务见 [版权与使用说明](COPYRIGHT.md)。请仅播放有权访问的内容。
+打开后进入直播列表，默认加载内置的「我的频道」分组（83 个频道，含央视频道、卫视与部分地方台）。遥控器：
+
+- **方向键**：上下切换频道 / 左右调音量
+- **确认键**：换台；长按可调出频道列表
+- **菜单键**：弹出二维码（手机扫码即可查看当前地址或做局域网管理），5 秒后自动收起
+- **返回键**：退出列表或返回上一级
+
+### 局域网管理（手机/电脑浏览器操作）
+
+1. 电视与手机连同一个路由器（同一网段）。
+2. 电视上按**菜单键**弹出二维码，或进入「关于」页查看地址。
+3. 手机浏览器打开 `http://电视IP:9999/index.html`（端口固定 **9999**）。
+
+管理页可以：添加/编辑/删除直播源与分组、改频道顺序、设置分组密码、调播放器参数、检查更新、导出备份等。
+
+### 添加直播源
+
+支持 M3U、M3U8、TXT 三种格式。管理页「频道配置 → 添加直播源」填入 URL，或粘贴文本内容：
+
+```text
+#EXTM3U
+#EXTINF:-1 group-title="地方台",福建东南卫视
+http://example.com/se.hd.m3u8
+```
+
+TXT 格式按 `频道名,地址` 一行一条，分组用 `分组名,#genre#` 标记。
+
+### 合并同频道线路（本版新增开关）
+
+位置：管理页「频道配置」页签顶部的开关卡片。
+
+- **关闭（默认）**：保持原样，内置分组与各导入源分组各自独立显示。
+- **打开**：自动新建一个分组承载合并结果——
+  - 把**内置「我的频道」**与**各导入源**里同名频道的不同线路合成一条频道，内置线路优先，自定义线路追加在后；
+  - 排序按内置「我的频道」原有顺序，频道号从 1 重新连续编号；
+  - 合并后，内置分组与各导入源分组都不再单独显示，只保留这个新分组。
+
+关掉开关立即恢复原分组结构，内置频道文件不会被改写。
+
+### 版本更新
+
+「关于 → 版本更新」点「检查更新」即可比对本仓库最新 Release，下载后直接覆盖安装（签名一致，无需卸载）。检测与下载走 `https://github.com/cnMeeko/TVLive/releases/latest/download/...`。
+
+## 常见问题
+
+- **装不上/提示签名冲突**：本版包名是 `com.cnmeeko.tvlive`，与原作者包不冲突；若装过更早的第三方改版，先卸载再装。
+- **管理页打不开**：确认端口是 `9999`、电视与手机同网段、路由器未开 AP 隔离；电视端“管理服务”需处于运行状态（菜单键二维码能弹出即正常）。
+- **9999 被占用**：本版固定使用 9999，若该端口被其它应用占用，需停用占用方或重启设备后再试。
+- **合并没有效果**：开关需在「频道配置」页打开，且导入源里确实存在与内置同名的频道；开关切换会自动重载目录，稍等几秒。
+- **OTA 提示有更新但装不上**：多为系统限制后台安装 APK，改为手动下载 Release 里的 APK 覆盖安装即可。
+
+## 自行构建
+
+需要 JDK 17 与 Android SDK 34（build-tools 35.0.0）。
+
+```bash
+./gradlew :app:assembleArm32Debug :app:assembleArm64Debug
+```
+
+产物在 `app/build/outputs/apk/arm32/debug/` 与 `app/build/outputs/apk/arm64/debug/`。
+
+本仓库已配置 GitHub Actions（`.github/workflows/android-build.yml`）：推送到 `main` 且改动命中构建路径时自动构建、固定签名重签、生成 `version.json` / `version-lite.json` 并发布到 Release。版本号由 `ci/versioncode.txt`（改动即触发构建）与 `ci/versionname.txt` 控制。
+
+更多细节见 [使用指南](docs/user-guide.md) 与 [构建说明](docs/building.md)。
+
+## 致谢与许可
+
+- 原作者：[buhanzhe](https://github.com/buhanzhe) / [NativeWasmTv](https://github.com/buhanzhe/NativeWasmTv)，本项目全部播放与管理能力源于其开源工作，在此致敬。
+- 原创代码遵循 [GPLv3](LICENSE)（`GPL-3.0-only`）；再分发的版权、许可与完整对应源码义务见 [版权与使用说明](COPYRIGHT.md)。
+- 请仅播放你有权访问的内容。

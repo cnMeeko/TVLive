@@ -115,8 +115,8 @@ final class LocalControlServer implements Closeable {
     private static final ThreadLocal<byte[]> transferBuffer = new ThreadLocal<byte[]>() {
         @Override protected byte[] initialValue() { return new byte[64 * 1024]; }
     };
-    static final int PREFERRED_PORT = 9966;
-    static final int MAX_PORT = 9975;
+    static final int PREFERRED_PORT = 9999;
+    static final int MAX_PORT = 9999;
     private static final int SOCKET_TIMEOUT_MS = 30000;
     private static final int MAX_KU9_SCRIPT_BYTES = 2 * 1024 * 1024;
     private static final int MIN_REQUEST_BYTES = 8 * 1024 * 1024;
