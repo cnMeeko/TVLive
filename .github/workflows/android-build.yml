@@ -24,7 +24,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -42,16 +42,51 @@ jobs:
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
 
-      - name: Build arm32 + arm64 APKs
+      - name: Build standard + EasyTier APKs
         run: |
           set -e
+          exec > >(tee /tmp/gradle-build.log) 2>&1
           chmod +x gradlew
           if [ -f ci/versioncode.txt ]; then VC=$(tr -d ' \n\r' < ci/versioncode.txt); else VC=12; fi
           if [ -f ci/versionname.txt ]; then VN=$(tr -d ' \n\r' < ci/versionname.txt); else VN=1.8.3; fi
           echo "versionCodeOverride=$VC versionNameOverride=$VN"
           echo "TVLIVE_VERSION_NAME=$VN" >> "$GITHUB_ENV"
-          ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug -PversionCodeOverride="$VC" -PversionNameOverride="$VN"
-          find app/build/outputs/apk -name '*.apk' -printf '%p %s bytes\n'
+          ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug \
+            -PversionCodeOverride="$VC" -PversionNameOverride="$VN"
+          mkdir -p raw
+          cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk raw/plain32.apk
+          cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk raw/plain64.apk
+          if [ -f app/src/easytierLibs/arm64-v8a/libeasytier_android_jni.so ] \
+             && [ -f app/src/easytierLibs/armeabi-v7a/libeasytier_android_jni.so ]; then
+            echo "EasyTier kernel present, building -et variants"
+            ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug \
+              -PwithEasyTier=true -PversionCodeOverride="$VC" -PversionNameOverride="${VN}-et"
+            cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk raw/et32.apk
+            cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk raw/et64.apk
+            echo "TVLIVE_HAS_ET=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::app/src/easytierLibs missing, skip -et variants"
+            echo "TVLIVE_HAS_ET=0" >> "$GITHUB_ENV"
+          fi
+          find raw -name '*.apk' -printf '%p %s bytes\n'
+
+      - name: Report build failure to repo
+        if: failure()
+        run: |
+          set +e
+          {
+            echo "# android build failure at run ${GITHUB_RUN_NUMBER}"
+            grep -n -i -m 60 "error\|FAILURE\|failed\|cannot find\|Execution failed" /tmp/gradle-build.log 2>/dev/null | head -80
+            echo "## tail"
+            tail -n 250 /tmp/gradle-build.log 2>/dev/null
+          } > ci/build-report.txt
+          url=$(curl -sS --max-time 30 -F "content=@/tmp/gradle-build.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+          echo "::error::android build failed, full log: $url"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f ci/build-report.txt
+          git commit -m "ci: android build failure report" || true
+          git push || true
 
       - name: Ensure fixed CI signing key
         run: |
@@ -90,8 +125,12 @@ jobs:
               --out "$OUT" "$RUNNER_TEMP/aligned.apk"
             "$BP/apksigner" verify --print-certs "$OUT"
           }
-          re-sign app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
-          re-sign app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
+          re-sign raw/plain32.apk out/nTv.apk
+          re-sign raw/plain64.apk out/nTv64.apk
+          if [ "${TVLIVE_HAS_ET:-0}" = "1" ]; then
+            re-sign raw/et32.apk out/nTv-et.apk
+            re-sign raw/et64.apk out/nTv64-et.apk
+          fi
           ls -l out
 
       - name: Stage OTA manifests
@@ -101,12 +140,10 @@ jobs:
           BADGING=$("$SDK/build-tools/35.0.0/aapt2" dump badging out/nTv.apk | sed -n '1p')
           echo "badging: $BADGING"
           case "$BADGING" in *"name='com.cnmeeko.tvlive'"*) echo "package ok" ;; *) echo "::error::unexpected package in APK"; exit 1 ;; esac
-          VCODE=$(printf '%s' "$BADGING" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")
-          VNAME=$(printf '%s' "$BADGING" | sed -E "s/.*versionName='([^']*)'.*/\1/")
-          echo "versionCode=$VCODE versionName=$VNAME"
-          export VCODE VNAME
           python3 - <<'PY'
-          import hashlib, json, os
+          import hashlib, json, os, subprocess
+          SDK = os.environ.get('ANDROID_SDK_ROOT') or os.environ.get('ANDROID_HOME') or '/usr/local/lib/android/sdk'
+          AAPT = os.path.join(SDK, 'build-tools', '35.0.0', 'aapt2')
           base = 'https://github.com/cnMeeko/TVLive/releases/latest/download/'
           def sha(path):
               h = hashlib.sha256()
@@ -114,23 +151,34 @@ jobs:
                   for chunk in iter(lambda: f.read(1 << 20), b''):
                       h.update(chunk)
               return h.hexdigest()
-          s32 = sha('out/nTv.apk')
-          s64 = sha('out/nTv64.apk')
-          manifest = {
-              'versionCode': int(os.environ['VCODE']),
-              'versionName': os.environ['VNAME'],
-              'apkUrl': base + 'nTv.apk',
-              'apk32Url': base + 'nTv.apk',
-              'apk64Url': base + 'nTv64.apk',
-              'sha256': s32,
-              'sha25632': s32,
-              'sha25664': s64,
-              'releaseNotes': '合并频道（内置+来源同名频道多线路）/ 菜单键二维码 5 秒自动收起 / 包名 com.cnmeeko.tvlive / OTA 指向本仓库 / 固定 CI 签名'
-          }
-          text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
-          open('out/version.json', 'w', encoding='utf-8').write(text)
-          open('out/version-lite.json', 'w', encoding='utf-8').write(text)
-          print(text)
+          def badging(path):
+              line = subprocess.check_output([AAPT, 'dump', 'badging', path], text=True).splitlines()[0]
+              vcode = int(line.split("versionCode='")[1].split("'")[0])
+              vname = line.split("versionName='")[1].split("'")[0]
+              return vcode, vname
+          def manifest(apk32, apk64, tag):
+              vcode, vname = badging(apk32)
+              s32 = sha(apk32); s64 = sha(apk64)
+              return json.dumps({
+                  'versionCode': vcode,
+                  'versionName': vname,
+                  'apkUrl': base + os.path.basename(apk32),
+                  'apk32Url': base + os.path.basename(apk32),
+                  'apk64Url': base + os.path.basename(apk64),
+                  'sha256': s32,
+                  'sha25632': s32,
+                  'sha25664': s64,
+                  'releaseNotes': tag + ' / 合并频道 / 菜单键二维码 5 秒自动收起 / 包名 com.cnmeeko.tvlive / OTA 指向本仓库 / 固定 CI 签名'
+              }, ensure_ascii=False, indent=2) + '\n'
+          plain = manifest('out/nTv.apk', 'out/nTv64.apk', '标准版（不含 EasyTier）')
+          open('out/version.json','w',encoding='utf-8').write(plain)
+          open('out/version-lite.json','w',encoding='utf-8').write(plain)
+          print(plain)
+          if os.path.exists('out/nTv-et.apk') and os.path.exists('out/nTv64-et.apk'):
+              et = manifest('out/nTv-et.apk', 'out/nTv64-et.apk', 'EasyTier 版（内置 EasyTier 组网）')
+              open('out/version-et.json','w',encoding='utf-8').write(et)
+              open('out/version-lite-et.json','w',encoding='utf-8').write(et)
+              print(et)
           PY
           ls -l out
 
@@ -141,7 +189,8 @@ jobs:
           set -u
           TAG="tvlive-${TVLIVE_VERSION_NAME}-b${GITHUB_RUN_NUMBER}"
           echo "publishing $TAG"
-          if gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive ${TVLIVE_VERSION_NAME} build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」已按需合并为「合并频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库。版本号由 ci/versioncode.txt 与 ci/versionname.txt 控制，APK 使用仓库内固定 CI 签名（ci/tvlive-signing.b64）。" 2>&1; then
+          NOTES="基于原作者 v1.8.3 源码改造：内置单分组「我的频道」、合并同频道线路、菜单键二维码 5 秒自动收起、包名 com.cnmeeko.tvlive、OTA 指向本仓库。nTv.apk / nTv64.apk 为标准版；nTv-et.apk / nTv64-et.apk 为内置 EasyTier 组网的版本（需 Android 5.0+）。"
+          if gh release create "$TAG" out/*.apk out/*.json --title "TVLive ${TVLIVE_VERSION_NAME} build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "$NOTES" 2>&1; then
             echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
           else
             echo "::error::gh release create failed for $TAG"
