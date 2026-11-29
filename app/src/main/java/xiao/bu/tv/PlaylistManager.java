@@ -1479,7 +1479,7 @@ final class PlaylistManager {
                 Math.min(MAX_PLAYLIST_BYTES, heapBudget));
     }
 
-    private static ChannelCatalog.Group[] merge(List<ChannelCatalog.Group[]> sourceGroups) {
+    private ChannelCatalog.Group[] merge(List<ChannelCatalog.Group[]> sourceGroups) {
         Map<String, ChannelBucket> merged = new LinkedHashMap<String, ChannelBucket>();
         Map<String, ChannelCatalog.Group> owners = new LinkedHashMap<String, ChannelCatalog.Group>();
         for (ChannelCatalog.Group[] groups : sourceGroups) {
@@ -1517,8 +1517,15 @@ final class PlaylistManager {
      * bundled line first. The bundled group and the per-source groups are dropped
      * from the visible catalog (that is how they get switched off), so nothing
      * writes back into the packaged playlist.
+     *
+     * The per-group editor state the user already saved is honoured here: the
+     * bundled group keeps the order and the hidden channels from its own
+     * settings, each imported group contributes only its enabled channels, and a
+     * group the user switched off contributes nothing at all. Without this the
+     * merged view would fall back to the packaged order and resurrect channels
+     * that were deliberately turned off.
      */
-    private static ChannelCatalog.Group[] mergeCustomSourceLines(
+    private ChannelCatalog.Group[] mergeCustomSourceLines(
             ChannelCatalog.Group[] groups) {
         ChannelCatalog.Group builtIn = null;
         int builtInIndex = -1;
@@ -1537,14 +1544,23 @@ final class PlaylistManager {
         if (imported.isEmpty()) {
             return groups;
         }
+        JSONObject settings = readChannelSettings();
+        Set<String> disabled = getDisabledGroups();
         ChannelBucket bucket = new ChannelBucket();
-        if (builtIn != null) {
-            for (Channel channel : builtIn.channels) {
+        if (builtIn != null && !disabled.contains(mergedGroupId(builtIn))) {
+            Channel[] visible = configuredChannels(builtIn.channels,
+                    settings.optJSONObject(mergedGroupId(builtIn)), false);
+            for (Channel channel : visible) {
                 bucket.add(channel);
             }
         }
         for (ChannelCatalog.Group group : imported) {
-            for (Channel channel : group.channels) {
+            if (disabled.contains(mergedGroupId(group))) {
+                continue;
+            }
+            Channel[] visible = configuredChannels(group.channels,
+                    settings.optJSONObject(mergedGroupId(group)), false);
+            for (Channel channel : visible) {
                 bucket.add(channel);
             }
         }
