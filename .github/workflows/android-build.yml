@@ -48,12 +48,51 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug
           find app/build/outputs/apk -name '*.apk' -printf '%p %s bytes\n'
 
-      - name: Stage APK and OTA manifests
+      - name: Ensure fixed CI signing key
+        run: |
+          set -e
+          KS_PASS="TvLive2026Ci!"
+          if [ -f ci/tvlive-signing.b64 ]; then
+            echo "CI signing keystore already committed, reuse it"
+            exit 0
+          fi
+          mkdir -p ci
+          keytool -genkeypair -keystore "$RUNNER_TEMP/tvlive.jks" -alias tvlive \
+            -keyalg RSA -keysize 2048 -validity 10950 \
+            -storepass "$KS_PASS" -keypass "$KS_PASS" \
+            -dname "CN=TVLive, OU=cnMeeko, O=TVLive, L=Zhangzhou, ST=Fujian, C=CN"
+          keytool -list -v -keystore "$RUNNER_TEMP/tvlive.jks" -storepass "$KS_PASS" | head -20 || true
+          base64 -w0 "$RUNNER_TEMP/tvlive.jks" > ci/tvlive-signing.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci/tvlive-signing.b64
+          git commit -m "ci: add fixed APK signing keystore (base64)"
+          git push
+
+      - name: Re-sign APKs with fixed key
+        run: |
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BP="$SDK/build-tools/35.0.0"
+          KS_PASS="TvLive2026Ci!"
+          base64 -d ci/tvlive-signing.b64 > "$RUNNER_TEMP/tvlive.jks"
+          mkdir -p out
+          re-sign() {
+            IN="$1"; OUT="$2"
+            "$BP/zipalign" -p -f 4 "$IN" "$RUNNER_TEMP/aligned.apk"
+            "$BP/apksigner" sign --ks "$RUNNER_TEMP/tvlive.jks" --ks-key-alias tvlive \
+              --ks-pass "pass:$KS_PASS" --key-pass "pass:$KS_PASS" \
+              --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true \
+              --out "$OUT" "$RUNNER_TEMP/aligned.apk"
+            "$BP/apksigner" verify --print-certs "$OUT"
+          }
+          re-sign app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
+          re-sign app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
+          ls -l out
+
+      - name: Stage OTA manifests
         run: |
           set -eo pipefail
-          mkdir -p out
-          cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
-          cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
           SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
           BADGING=$("$SDK/build-tools/35.0.0/aapt2" dump badging out/nTv.apk | sed -n '1p')
           echo "badging: $BADGING"
@@ -82,7 +121,7 @@ jobs:
               'sha256': s32,
               'sha25632': s32,
               'sha25664': s64,
-              'releaseNotes': '我的频道单分组 / 菜单键二维码 5 秒自动收起 / 包名 com.cnmeeko.tvlive / OTA 指向本仓库'
+              'releaseNotes': '我的频道单分组 / 菜单键二维码 5 秒自动收起 / 包名 com.cnmeeko.tvlive / OTA 指向本仓库 / 固定 CI 签名'
           }
           text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
           open('out/version.json', 'w', encoding='utf-8').write(text)
@@ -97,5 +136,5 @@ jobs:
         run: |
           set -e
           TAG="tvlive-1.8.3-b${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive 1.8.3 build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库（version.json / version-lite.json 随 Release 一同提供）。APK 为 CI 调试签名，安装前先卸载原版。"
+          gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive 1.8.3 build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库（version.json / version-lite.json 随 Release 一同提供）。APK 使用仓库内固定 CI 签名（ci/tvlive-signing.b64），后续版本可直接覆盖升级；首装若已装过旧的调试签名版本，请先卸载。"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
