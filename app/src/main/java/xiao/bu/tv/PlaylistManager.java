@@ -56,7 +56,8 @@ final class PlaylistManager {
     private static final String MOBILE_MERGED_FILE = "mobile-merged-playlist.m3u";
     private static final String IMPORT_DIRECTORY = "imported-playlists";
     private static final String BUILT_IN_PLAYLIST = "builtin_channels.txt";
-    private static final String MERGED_GROUP_TITLE = "我的频道";
+    private static final String MERGED_SOURCE_TITLE = "合并频道";
+    private static final String MERGED_SOURCE_ID = "merged:sources";
     private static final int MAX_SOURCES = 20;
     private static final int PLAYLIST_READ_TIMEOUT_MS = 25000;
     private static final int MOBILE_READ_BUDGET_MS = 6000;
@@ -1506,76 +1507,53 @@ final class PlaylistManager {
                     channels.toArray(new Channel[channels.size()]),
                     owner.playlistSourceId, owner.playlistSourceName);
         }
-        return mergeSameChannelLines ? foldLinesIntoBuiltIn(result) : result;
+        return mergeSameChannelLines ? mergeCustomSourceLines(result) : result;
     }
 
     /**
-     * Moves the lines of imported channels whose name matches a built-in channel
-     * onto that built-in row, so one channel can fall back through several lines
-     * (built-in first, then the imported ones). Imported rows that contributed
-     * lines are removed from their own group; groups left empty are dropped.
+     * Combines every imported source into one new group ("合并频道"): channels are
+     * matched by the same canonical name across sources and their lines are
+     * appended in source order, so one row can fall back through several lines.
+     * The per-source groups are dropped from the visible catalog, which is how the
+     * old lists get hidden. The bundled "我的频道" group is left untouched because
+     * it is read from the packaged playlist.
      */
-    private static ChannelCatalog.Group[] foldLinesIntoBuiltIn(
+    private static ChannelCatalog.Group[] mergeCustomSourceLines(
             ChannelCatalog.Group[] groups) {
-        int builtInIndex = -1;
-        for (int index = 0; index < groups.length; index++) {
-            ChannelCatalog.Group group = groups[index];
-            if (group.playlistSourceId.length() == 0) {
-                builtInIndex = index;
-                if (MERGED_GROUP_TITLE.equals(group.title)) {
-                    break;
-                }
+        List<ChannelCatalog.Group> imported = new ArrayList<ChannelCatalog.Group>();
+        for (ChannelCatalog.Group group : groups) {
+            if (group.playlistSourceId.length() > 0) {
+                imported.add(group);
             }
         }
-        if (builtInIndex < 0) {
+        // A single source already merges duplicate names inside each group, so
+        // there is nothing to gain from replacing its groups.
+        if (imported.size() < 2) {
             return groups;
         }
-        Channel[] builtIn = groups[builtInIndex].channels.clone();
-        Map<String, Integer> byName = new HashMap<String, Integer>();
-        for (int index = 0; index < builtIn.length; index++) {
-            String key = canonicalChannelName(builtIn[index].name);
-            if (key.length() > 0 && !byName.containsKey(key)) {
-                byName.put(key, index);
+        ChannelBucket merged = new ChannelBucket();
+        for (ChannelCatalog.Group group : imported) {
+            for (Channel channel : group.channels) {
+                merged.add(channel);
             }
         }
+        List<Channel> channels = merged.channels;
+        ChannelCatalog.Group combined = new ChannelCatalog.Group(MERGED_SOURCE_TITLE,
+                ChannelCatalog.SOURCE_CUSTOM,
+                channels.toArray(new Channel[channels.size()]),
+                MERGED_SOURCE_ID, MERGED_SOURCE_TITLE);
         List<ChannelCatalog.Group> kept = new ArrayList<ChannelCatalog.Group>(groups.length);
-        int builtInPosition = -1;
-        for (int index = 0; index < groups.length; index++) {
-            ChannelCatalog.Group group = groups[index];
-            if (index == builtInIndex) {
-                builtInPosition = kept.size();
-                kept.add(group);
+        boolean placed = false;
+        for (ChannelCatalog.Group group : groups) {
+            if (group.playlistSourceId.length() > 0) {
+                if (!placed) {
+                    kept.add(combined);
+                    placed = true;
+                }
                 continue;
             }
-            List<Channel> own = new ArrayList<Channel>(group.channels.length);
-            for (Channel channel : group.channels) {
-                Integer target = byName.get(canonicalChannelName(channel.name));
-                if (target == null) {
-                    own.add(channel);
-                    continue;
-                }
-                Channel host = builtIn[target.intValue()];
-                for (String url : channel.urls) {
-                    host = host.withAdditionalUrl(url);
-                }
-                if (host.logoUrl.length() == 0 && channel.logoUrl.length() > 0) {
-                    host = host.withLogo(channel.logoUrl);
-                }
-                host = host.withSubtitles(channel.subtitleUrlsText())
-                        .withRadio(host.radio || channel.radio)
-                        .withCatchups(channel.catchupText());
-                builtIn[target.intValue()] = host;
-            }
-            if (own.size() > 0) {
-                kept.add(new ChannelCatalog.Group(group.title, group.source,
-                        own.toArray(new Channel[own.size()]),
-                        group.playlistSourceId, group.playlistSourceName));
-            }
+            kept.add(group);
         }
-        ChannelCatalog.Group builtInGroup = kept.get(builtInPosition);
-        kept.set(builtInPosition, new ChannelCatalog.Group(builtInGroup.title,
-                builtInGroup.source, builtIn,
-                builtInGroup.playlistSourceId, builtInGroup.playlistSourceName));
         return kept.toArray(new ChannelCatalog.Group[kept.size()]);
     }
 
