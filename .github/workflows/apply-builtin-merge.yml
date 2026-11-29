@@ -1,0 +1,42 @@
+name: Apply builtin-merge patch
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/apply-builtin-merge.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install patched files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m"
+          dl() {
+            url="$1"; sha="$2"; dest="$3"
+            curl -fsSL "$url" -o "$RUNNER_TEMP/m/src"
+            got=$(sha256sum "$RUNNER_TEMP/m/src" | cut -d' ' -f1)
+            if [ "$got" != "$sha" ]; then
+              echo "::error::sha256 mismatch for $dest: got $got want $sha"
+              exit 1
+            fi
+            mkdir -p "$(dirname "$dest")"
+            cp "$RUNNER_TEMP/m/src" "$dest"
+            echo "installed $dest"
+          }
+          dl https://aka.doubaocdn.com/s/PuBCumJiqg 18d4a0695747aa06e812921ba4e095872df2c5a60aa00194e219c033d5a333fd app/src/main/java/xiao/bu/tv/PlaylistManager.java
+          dl https://aka.doubaocdn.com/s/GhjfW88CDz 1489517670377da6614f946ddd927d6ede884b671398a3f79f1f7c0c521dea5b app/src/main/assets/control/pages/channels.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/java/xiao/bu/tv/PlaylistManager.java app/src/main/assets/control/pages/channels.html
+          git diff --cached --stat
+          git commit -m "feat: new 合并频道 group merging builtin channels with imported same-name channels; hide builtin and source groups"
+          git push
