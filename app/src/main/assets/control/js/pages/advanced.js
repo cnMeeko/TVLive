@@ -235,3 +235,199 @@ function saveGithubProxy() {
 }
 document.getElementById("githubProxyUrl").oninput = function () { this._dirty = true; };
 startPage();
+
+/* ---------- EasyTier ---------- */
+var etForm = null;
+var etPollTimer = null;
+var ET_STATE_TEXT = {idle: "未连接", connecting: "正在连接…", running: "已连接",
+  error: "连接失败", unsupported: "不可用"};
+
+function etEscape(value) {
+  return String(value === undefined || value === null ? "" : value)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function setEasyTierStatusText(text) {
+  var node = document.getElementById("etStatus");
+  if (node) node.textContent = text;
+}
+
+function describeEasyTier(data) {
+  if (!data) return "未知状态";
+  var text = ET_STATE_TEXT[data.state] || data.state;
+  if (data.state === "running" && data.virtualIp) {
+    text += "（" + data.virtualIp + " · 路由 " + (data.routeCount || 0) + " 条）";
+  }
+  if (data.message && data.message !== text) text += " · " + data.message;
+  if (data.reason) text += " · " + data.reason;
+  return text;
+}
+
+function renderEasyTierNodes() {
+  var list = document.getElementById("etNodeList");
+  if (!list || !etForm) return;
+  if (!etForm.nodes) etForm.nodes = [];
+  var html = "";
+  for (var i = 0; i < etForm.nodes.length; i++) {
+    html += '<div class="et-node-row"><input type="text" data-et-node="' + i
+      + '" value="' + etEscape(etForm.nodes[i])
+      + '" autocomplete="off" spellcheck="false" placeholder="udp://主机:11010" />'
+      + '<button type="button" onclick="removeEasyTierNode(' + i + ')">删除</button></div>';
+  }
+  list.innerHTML = html;
+  var add = document.getElementById("etNodeAdd");
+  if (add) {
+    var full = etForm.nodes.length >= 3;
+    add.disabled = full;
+    add.style.display = full ? "none" : "";
+  }
+}
+
+function renderEasyTierForm() {
+  if (!etForm) return;
+  var dhcp = document.getElementById("etDhcp");
+  var ip = document.getElementById("etIpv4");
+  var prefix = document.getElementById("etPrefix");
+  var name = document.getElementById("etNetworkName");
+  var secret = document.getElementById("etNetworkSecret");
+  if (dhcp) dhcp.checked = !!etForm.dhcp;
+  if (ip) {
+    if (!ip.value) ip.value = etForm.ipv4 || "";
+    ip.disabled = !!etForm.dhcp;
+    ip.className = etForm.dhcp ? "et-disabled" : "";
+  }
+  if (prefix) {
+    prefix.value = etForm.prefix || 24;
+    prefix.disabled = !!etForm.dhcp;
+    prefix.className = etForm.dhcp ? "et-disabled" : "";
+  }
+  if (name) name.value = etForm.networkName || "";
+  if (secret) secret.value = etForm.networkSecret || "";
+  renderEasyTierNodes();
+}
+
+function readEasyTierNodes() {
+  var nodes = [];
+  var inputs = document.querySelectorAll("[data-et-node]");
+  for (var i = 0; i < inputs.length; i++) {
+    var value = inputs[i].value.trim();
+    if (value) nodes.push(value);
+  }
+  return nodes;
+}
+
+function addEasyTierNode() {
+  if (!etForm) etForm = {nodes: []};
+  if (!etForm.nodes) etForm.nodes = [];
+  etForm.nodes = readEasyTierNodes();
+  if (etForm.nodes.length >= 3) { toast("初始节点最多 3 个", true); return; }
+  etForm.nodes.push("");
+  renderEasyTierNodes();
+  var inputs = document.querySelectorAll("[data-et-node]");
+  if (inputs.length) inputs[inputs.length - 1].focus();
+}
+
+function removeEasyTierNode(index) {
+  if (!etForm) return;
+  etForm.nodes = readEasyTierNodes();
+  etForm.nodes.splice(index, 1);
+  renderEasyTierNodes();
+}
+
+function toggleEasyTierSecret() {
+  var input = document.getElementById("etNetworkSecret");
+  var eye = document.getElementById("etSecretEye");
+  if (!input) return;
+  var shown = input.type === "text";
+  input.type = shown ? "password" : "text";
+  if (eye) eye.textContent = shown ? "显示" : "隐藏";
+}
+
+function applyEasyTier(data) {
+  if (!data) return;
+  etForm = data.config || etForm;
+  renderEasyTierForm();
+  setEasyTierStatusText(describeEasyTier(data));
+  var save = document.getElementById("etSave");
+  if (save) save.disabled = !data.supported;
+  if (!data.supported && data.reason) setEasyTierStatusText(data.reason);
+}
+
+function loadEasyTier(after) {
+  api("/api/easytier", null, function (error, data) {
+    if (error) {
+      setEasyTierStatusText(error.message);
+    } else {
+      applyEasyTier(data);
+    }
+    if (after) after(error, data);
+  });
+}
+
+function pollEasyTier(times) {
+  if (etPollTimer) clearTimeout(etPollTimer);
+  var left = times || 15;
+  function step() {
+    loadEasyTier(function (error, data) {
+      left -= 1;
+      var running = data && (data.state === "running" || data.state === "connecting");
+      if (left > 0 && running && (!data || data.state !== "running")) {
+        etPollTimer = setTimeout(step, 1500);
+      }
+    });
+  }
+  etPollTimer = setTimeout(step, 800);
+}
+
+function saveEasyTier() {
+  if (!etForm) return;
+  var dhcp = document.getElementById("etDhcp");
+  var ip = document.getElementById("etIpv4");
+  var prefix = document.getElementById("etPrefix");
+  var name = document.getElementById("etNetworkName");
+  var secret = document.getElementById("etNetworkSecret");
+  var payload = {
+    action: "save",
+    dhcp: !!(dhcp && dhcp.checked),
+    ipv4: ip ? ip.value.trim() : "",
+    prefix: prefix ? (parseInt(prefix.value, 10) || 24) : 24,
+    networkName: name ? name.value.trim() : "",
+    networkSecret: secret ? secret.value : "",
+    nodes: readEasyTierNodes()
+  };
+  if (!payload.dhcp && payload.ipv4.indexOf(".") < 0) {
+    toast("请填写虚拟 IPv4 地址，或勾选 DHCP 让服务器分配", true);
+    return;
+  }
+  if (!payload.networkName) {
+    toast("请填写网络名称", true);
+    return;
+  }
+  var save = document.getElementById("etSave");
+  if (save) save.disabled = true;
+  setEasyTierStatusText("正在保存并连接…");
+  api("/api/easytier", payload, function (error, data) {
+    if (save) save.disabled = false;
+    if (error) {
+      toast(error.message, true);
+      setEasyTierStatusText(error.message);
+      return;
+    }
+    etForm = data.config || etForm;
+    renderEasyTierForm();
+    toast("已保存，正在连接 EasyTier");
+    pollEasyTier(20);
+  }, 20000);
+}
+
+function disconnectEasyTier() {
+  setEasyTierStatusText("正在断开…");
+  api("/api/easytier", {action: "disconnect"}, function (error, data) {
+    if (error) { toast(error.message, true); return; }
+    applyEasyTier(data);
+    toast("EasyTier 已断开");
+  });
+}
+
+loadEasyTier();

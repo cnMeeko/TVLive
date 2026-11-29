@@ -89,3 +89,8 @@
 
 -keep interface com.tvbus.engine.Listener { *; }
 -keepclassmembers class * implements com.tvbus.engine.Listener { public *; }
+
+# EasyTier JNI: native symbols are resolved by class + method name, so the
+# wrapper package and its static native methods must never be renamed.
+-keep class com.easytier.jni.** { *; }
+-keepclasseswithmembernames class com.easytier.jni.** { native <methods>; }

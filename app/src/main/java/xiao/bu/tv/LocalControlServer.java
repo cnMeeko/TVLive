@@ -51,6 +51,7 @@ final class LocalControlServer implements Closeable {
         void takeoverSessionMessage(JSONObject request) throws Exception;
         void takeoverSessionClosed(String sessionId);
         String settings(JSONObject request) throws Exception;
+        default String easyTier(JSONObject request) throws Exception { throw new ControlRequestException(404, "不支持 EasyTier"); }
         String playlistChannels(String groupId) throws Exception;
         String importUserScript(JSONObject request) throws Exception;
         String checkUpdate() throws Exception;
@@ -565,6 +566,10 @@ final class LocalControlServer implements Closeable {
         } else if ("POST".equals(method) && "/api/settings".equals(path)) {
             send(socket, 200, "application/json; charset=utf-8",
                     listener.settings(new JSONObject(new String(body, "UTF-8"))).getBytes("UTF-8"));
+        } else if (("GET".equals(method) || "POST".equals(method)) && "/api/easytier".equals(path)) {
+            send(socket, 200, "application/json; charset=utf-8", listener.easyTier(
+                    "POST".equals(method) ? new JSONObject(new String(body, "UTF-8")) : null)
+                    .getBytes("UTF-8"));
         } else if ("POST".equals(method) && "/api/user-script/import".equals(path)) {
             send(socket, 200, "application/json; charset=utf-8",
                     listener.importUserScript(new JSONObject(new String(body, "UTF-8")))

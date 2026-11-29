@@ -3171,6 +3171,26 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         startChannel(currentChannelIndex);
     }
 
+    private String handleEasyTierRequest(JSONObject request) {
+        if (request != null) {
+            String action = request.optString("action", "save");
+            if ("disconnect".equals(action)) {
+                EasyTier.disconnect(getApplicationContext());
+            } else {
+                EasyTierConfig config = EasyTierConfig.load(this);
+                config.applyJson(request);
+                config.save(this);
+                final android.content.Context appContext = getApplicationContext();
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        EasyTier.connect(appContext);
+                    }
+                });
+            }
+        }
+        return EasyTier.statusJson(this).toString();
+    }
+
     private final Runnable startManagementServerTask=()->{
         if(!startupMaintenanceDestroyed&&!isFinishing())startManagementServer();
     };
@@ -3258,6 +3278,11 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
                 @Override
                 public String settings(JSONObject request) throws Exception {
                     return handleWebSettings(request);
+                }
+
+                @Override
+                public String easyTier(JSONObject request) throws Exception {
+                    return handleEasyTierRequest(request);
                 }
 
                 @Override

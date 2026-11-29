@@ -100,6 +100,10 @@ android {
         targetSdkVersion configuredTargetSdk
         versionCode configuredVersionCode
         versionName configuredVersionName
+        // withEasyTier bundles the prebuilt EasyTier kernel (src/easytierLibs)
+        // and switches OTA to the *-et manifests.
+        buildConfigField 'boolean', 'HAS_EASYTIER',
+                project.hasProperty('withEasyTier') ? 'true' : 'false'
         buildConfigField 'boolean', 'LITE_BROWSER_DEFAULT',
                 project.findProperty('liteBrowserDefault') == 'false' ? 'false' : 'true'
         buildConfigField 'boolean', 'CAST_LATENCY_TRACE',
@@ -258,6 +262,7 @@ android {
         main {
             jni.srcDirs = []
             jniLibs.srcDirs = ['src/main/libs']
+            if (project.hasProperty('withEasyTier')) jniLibs.srcDir 'src/easytierLibs'
             if (project.hasProperty('h5eStreaming')) jniLibs.srcDir 'src/h5eStreaming/jniLibs'
             else if (project.hasProperty('h5eStreamingChecks')) jniLibs.srcDir rootProject.file('.codex-tmp/h5e-streaming/apk-libs')
         }

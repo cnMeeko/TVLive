@@ -2,7 +2,7 @@
 
 基于原作者 [buhanzhe/NativeWasmTv](https://github.com/buhanzhe/NativeWasmTv)（nTv）1.8.3 源码二次开发的 Android 电视直播播放器。改造版仓库：[cnMeeko/TVLive](https://github.com/cnMeeko/TVLive)。
 
-当前版本 **1.8.5**，包名 `com.cnmeeko.tvlive`，可与原版 nTv 共存安装。
+当前版本 **1.8.7**，包名 `com.cnmeeko.tvlive`，可与原版 nTv 共存安装。
 
 > **致敬原作者**：播放器内核、网页管理、投屏接收、节目单与回看等基础能力均由 buhanzhe 原创开发并以 GPLv3 开源，本项目只是在其基础上做了若干本地化改造。使用与再分发时请一并遵守 [GPLv3](LICENSE) 与 [版权与使用说明](COPYRIGHT.md)。
 
@@ -18,10 +18,16 @@
 
 ## 下载与安装
 
-| 架构 | 文件 | 适用设备 |
-| --- | --- | --- |
-| ARM32 | `nTv.apk` | 绝大多数电视盒子、老电视（推荐先试这个） |
-| ARM64 | `nTv64.apk` | 64 位芯片的电视/盒子，Android 5.0 及以上 |
+每个版本发布 **4 个安装包**，按是否内置 EasyTier 组网能力分成两组，文件名一眼可辨：
+
+| 版本 | 架构 | 文件 | 适用设备 |
+| --- | --- | --- | --- |
+| 标准版（不含 EasyTier） | ARM32 | `nTv.apk` | 绝大多数电视盒子、老电视（推荐先试这个） |
+| 标准版（不含 EasyTier） | ARM64 | `nTv64.apk` | 64 位芯片的电视/盒子，Android 5.0 及以上 |
+| **EasyTier 版** | ARM32 | `nTv-et.apk` | 需要异地组网的 32 位盒子；系统需 Android 5.0 及以上 |
+| **EasyTier 版** | ARM64 | `nTv64-et.apk` | 需要异地组网的 64 位设备；系统需 Android 5.0 及以上 |
+
+带 `-et` 的是内置 EasyTier 内核的版本，安装后「关于」里的版本号显示为 `1.8.7-et` 以便区分；两个版本包名相同、签名相同，可互相覆盖安装。
 
 下载地址：<https://github.com/cnMeeko/TVLive/releases/latest>
 
@@ -34,6 +40,18 @@
 覆盖安装可保留频道、分组与设置；从原版 nTv 换到本版属于不同包名，需要重新添加频道源。
 
 ## 使用说明
+
+### EasyTier 组网（仅 `-et` 版本）
+
+在「局域网遥控器 → 高级设置 → 网络」卡片下方新增了 **EasyTier 组网** 卡片：
+
+- **虚拟 IPv4 地址**：勾选 DHCP 时由 EasyTier 服务器分配，输入框置灰不可编辑；取消勾选后手动填写地址与掩码长度。
+- **网络名称 / 网络密码**：填入要加入的 EasyTier 网络。
+- **初始节点**：最多 3 个，填 `udp://host:11010`、`tcp://host:11010` 这类地址，可增、改、删。
+- 点 **保存并连接** 即写入配置并立即组网，首次连接会在电视上弹一次系统的 VPN 授权框，同意后自动建连；状态行会显示「已连接 + 虚拟 IP + 路由条数」。
+- **断开** 会停止实例并释放 TUN。
+
+限制：EasyTier 内核要求 Android 5.0（API 21）及以上。Android 4.4 及更老的盒子可以保存配置但无法连接，界面会明确提示。OTA 也做了区分：`-et` 版本读取 `version-et.json` / `version-lite-et.json`，不会被标准版覆盖。
 
 ### 首次启动
 

@@ -64,6 +64,43 @@
         <p class="hint">切换后会重新建立当前播放连接。</p>
       </section>
       <section>
+        <h2>EasyTier 组网</h2>
+        <p class="hint" id="etStatus">读取中…</p>
+        <div class="browser-setting-row">
+          <div class="browser-setting-copy">
+            <label for="etDhcp">虚拟 IPv4 地址</label>
+            <div class="hint">勾选 DHCP 由 EasyTier 服务器分配；取消后手动填写</div>
+          </div>
+          <input id="etDhcp" aria-label="DHCP" type="checkbox" onchange="renderEasyTierForm()" />
+        </div>
+        <div class="et-field et-ip-row">
+          <input id="etIpv4" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="10.144.144.1" />
+          <span class="et-slash">/</span>
+          <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" />
+        </div>
+        <div class="et-field">
+          <label for="etNetworkName">网络名称</label>
+          <input id="etNetworkName" type="text" autocomplete="off" spellcheck="false" maxlength="64" placeholder="例如 cmd086" />
+        </div>
+        <div class="et-field">
+          <label for="etNetworkSecret">网络密码</label>
+          <div class="et-secret-row">
+            <input id="etNetworkSecret" type="password" autocomplete="off" spellcheck="false" maxlength="128" />
+            <button type="button" id="etSecretEye" onclick="toggleEasyTierSecret()">显示</button>
+          </div>
+        </div>
+        <div class="et-field">
+          <label>初始节点（最多 3 个）</label>
+          <div id="etNodeList"></div>
+          <button type="button" id="etNodeAdd" class="et-add-node" onclick="addEasyTierNode()">＋ 添加初始节点</button>
+        </div>
+        <p class="hint">保存后自动连接；EasyTier 需要 Android 5.0 及以上，且仅带 EasyTier 内核的安装包可用。</p>
+        <div class="actions">
+          <button id="etSave" onclick="saveEasyTier()">保存并连接</button>
+          <button id="etDisconnect" onclick="disconnectEasyTier()">断开</button>
+        </div>
+      </section>
+      <section>
         <h2>GitHub 连接</h2>
         <div class="browser-setting-row compact-select-row">
 <div class="browser-setting-copy"><label for="githubConnectionMode">连接方式</label></div>
@@ -150,6 +187,23 @@
         <p class="hint">不兼容时可切换播放器或解码模式；更改部分设置后会重新播放。连续 TS 适用于 TS 格式直播，使用系统播放器，单核设备默认开启。</p>
         <p id="systemPlayerHint" class="hint" style="display:none">系统播放器下，IJK设置不生效。</p>
       </section>
+      <style>
+        .et-field { margin: 10px 0; }
+        .et-field label { display: block; margin-bottom: 6px; }
+        .et-field input[type=text], .et-field input[type=password], .et-field input[type=number] { width: 100%; }
+        .et-ip-row { display: flex; align-items: center; gap: 6px; }
+        .et-ip-row input[type=text] { flex: 1 1 auto; }
+        .et-ip-row input[type=number] { width: 64px; flex: 0 0 auto; }
+        .et-slash { opacity: .7; }
+        .et-secret-row { display: flex; gap: 6px; }
+        .et-secret-row input { flex: 1 1 auto; }
+        .et-secret-row button { flex: 0 0 auto; }
+        .et-node-row { display: flex; gap: 6px; margin-bottom: 8px; }
+        .et-node-row input { flex: 1 1 auto; }
+        .et-node-row button { flex: 0 0 auto; }
+        .et-add-node { width: 100%; border-style: dashed; }
+        .et-disabled { opacity: .45; }
+      </style>
     </main>
     <div id="message" class="message"></div>
     <script src="/js/navigation.js?v=20261030-ui"></script>

@@ -1,0 +1,145 @@
+package xiao.bu.tv;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/** Persistent EasyTier settings plus the TOML document handed to the kernel. */
+final class EasyTierConfig {
+    static final String PREFS = "tvlive_easytier";
+    static final int MAX_PEERS = 3;
+
+    boolean dhcp = true;
+    String ipv4 = "";
+    int prefix = 24;
+    String networkName = "";
+    String networkSecret = "";
+    final List<String> nodes = new ArrayList<String>();
+    boolean autoConnect = true;
+
+    static EasyTierConfig load(Context context) {
+        EasyTierConfig config = new EasyTierConfig();
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        config.dhcp = prefs.getBoolean("dhcp", true);
+        config.ipv4 = prefs.getString("ipv4", "");
+        config.prefix = prefs.getInt("prefix", 24);
+        config.networkName = prefs.getString("network_name", "");
+        config.networkSecret = prefs.getString("network_secret", "");
+        config.autoConnect = prefs.getBoolean("auto_connect", true);
+        String raw = prefs.getString("nodes", "");
+        if (raw != null && raw.length() > 0) {
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length() && config.nodes.size() < MAX_PEERS; i++) {
+                    String uri = array.optString(i, "").trim();
+                    if (uri.length() > 0) config.nodes.add(uri);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return config;
+    }
+
+    void save(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        JSONArray array = new JSONArray();
+        for (String node : nodes) array.put(node);
+        prefs.edit()
+                .putBoolean("dhcp", dhcp)
+                .putString("ipv4", ipv4)
+                .putInt("prefix", prefix)
+                .putString("network_name", networkName)
+                .putString("network_secret", networkSecret)
+                .putBoolean("auto_connect", autoConnect)
+                .putString("nodes", array.toString())
+                .apply();
+    }
+
+    void applyJson(JSONObject json) {
+        dhcp = json.optBoolean("dhcp", dhcp);
+        ipv4 = json.optString("ipv4", ipv4).trim();
+        prefix = json.optInt("prefix", prefix);
+        if (prefix < 1 || prefix > 32) prefix = 24;
+        networkName = json.optString("networkName", networkName).trim();
+        networkSecret = json.optString("networkSecret", networkSecret).trim();
+        if (json.has("nodes")) {
+            nodes.clear();
+            JSONArray array = json.optJSONArray("nodes");
+            if (array != null) {
+                for (int i = 0; i < array.length() && nodes.size() < MAX_PEERS; i++) {
+                    String uri = array.optString(i, "").trim();
+                    if (uri.length() > 0) nodes.add(uri);
+                }
+            }
+        }
+        if (json.has("autoConnect")) autoConnect = json.optBoolean("autoConnect", autoConnect);
+    }
+
+    JSONObject toJson() {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("dhcp", dhcp);
+            json.put("ipv4", ipv4);
+            json.put("prefix", prefix);
+            json.put("networkName", networkName);
+            json.put("networkSecret", networkSecret);
+            JSONArray array = new JSONArray();
+            for (String node : nodes) array.put(node);
+            json.put("nodes", array);
+            json.put("autoConnect", autoConnect);
+        } catch (Exception ignored) {
+        }
+        return json;
+    }
+
+    String toToml(String instanceName) {
+        StringBuilder builder = new StringBuilder(512);
+        builder.append("# TVLive EasyTier instance\n");
+        builder.append("instance_name = \"").append(escape(instanceName)).append("\"\n");
+        builder.append("hostname = \"").append(escape(instanceName)).append("-tv\"\n");
+        if (dhcp || ipv4.length() == 0) {
+            builder.append("dhcp = true\n");
+        } else {
+            builder.append("ipv4 = \"").append(escape(ipv4)).append('/').append(prefix)
+                    .append("\"\n");
+        }
+        builder.append("listeners = [\"tcp://0.0.0.0:11010\", \"udp://0.0.0.0:11010\"]\n");
+        builder.append("\n[network_identity]\n");
+        builder.append("network_name = \"").append(escape(networkName)).append("\"\n");
+        if (networkSecret.length() > 0) {
+            builder.append("network_secret = \"").append(escape(networkSecret)).append("\"\n");
+        }
+        for (String node : nodes) {
+            String uri = node.indexOf("://") >= 0 ? node : "udp://" + node;
+            builder.append("\n[[peer]]\nuri = \"").append(escape(uri)).append("\"\n");
+        }
+        builder.append("\n[flags]\nenable_encryption = true\n");
+        return builder.toString();
+    }
+
+    static String normalizeNode(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.length() == 0) return "";
+        if (value.indexOf("://") >= 0) return value;
+        return "udp://" + value;
+    }
+
+    static boolean looksValidNode(String uri) {
+        if (uri == null) return false;
+        String lower = uri.toLowerCase(Locale.US);
+        return lower.startsWith("udp://") || lower.startsWith("tcp://")
+                || lower.startsWith("wg://") || lower.startsWith("wss://")
+                || lower.startsWith("ws://");
+    }
+
+    private static String escape(String value) {
+        if (value == null) return "";
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
+    }
+}
