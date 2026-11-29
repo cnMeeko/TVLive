@@ -29,17 +29,20 @@ jobs:
           rustc --version
           rustup target list --installed
 
-      - name: Locate NDK
+      - name: Install NDK 26 and export toolchain env
         run: |
           set -e
-          NDK="${ANDROID_NDK_LATEST_HOME:-}"
-          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
-            NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)
-          fi
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "SDK=$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "ndk;26.1.10909125" > /dev/null
+          NDK="$SDK/ndk/26.1.10909125"
+          [ -d "$NDK" ] || { echo "::error::ndk 26 missing"; exit 1; }
           echo "NDK=$NDK"
-          [ -d "$NDK" ] || { echo "::error::no NDK found"; exit 1; }
           echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android=--target=aarch64-linux-android21 -I$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -I$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/aarch64-linux-android" >> "$GITHUB_ENV"
+          echo "BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi=--target=armv7a-linux-androideabi21 -I$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include -I$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include/arm-linux-androideabi" >> "$GITHUB_ENV"
 
       - name: Install build tools
         run: |
@@ -55,54 +58,56 @@ jobs:
           set -e
           git clone --depth 1 --branch v2.7.1 https://github.com/EasyTier/EasyTier /tmp/et
           ls /tmp/et/easytier-contrib
-          sed -n '1,40p' /tmp/et/easytier-contrib/easytier-android-jni/Cargo.toml
 
-      - name: Build easytier-ffi + android-jni (arm64 + armv7)
+      - name: Build easytier-ffi (arm64 + armv7)
         run: |
+          set -u
+          export CARGO_NET_RETRY=5
           rc=0
-          {
-            set -x
-            ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
-            ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
-          } > /tmp/build.log 2>&1 || rc=$?
-          echo "$rc" > /tmp/build.rc
-          echo "log size: $(wc -c < /tmp/build.log) bytes"
-          tail -n 60 /tmp/build.log
+          ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a -o /tmp/et/jnilibs build --release ) > /tmp/build1.log 2>&1 || rc=$?
+          echo "ffi rc=$rc logsize=$(wc -c < /tmp/build1.log)"
+          tail -n 30 /tmp/build1.log
           if [ "$rc" != "0" ]; then
-            url=$(curl -sS --max-time 30 --data-urlencode "content@/tmp/build.log" https://dpaste.org/api/ | tr -d '"' || echo none)
-            headmsg=$(grep -n -m 6 -i "error\|failed\|cannot find\|not found" /tmp/build.log | tr '\n' ' ' | cut -c1-900)
-            echo "::error::kernel build failed rc=$rc log=$url msgs=$headmsg"
+            url=$(curl -sS --max-time 30 --data-urlencode "content@/tmp/build1.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+            echo "::error::easytier-ffi build failed rc=$rc log=$url"
             exit "$rc"
           fi
-          ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
+          ls -l /tmp/et/jnilibs/*/
 
-      - name: Collect libs and commit
+      - name: Build easytier-android-jni (arm64 + armv7)
+        run: |
+          set -u
+          rc=0
+          ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a -o /tmp/et/jnilibs build --release ) > /tmp/build2.log 2>&1 || rc=$?
+          echo "jni rc=$rc logsize=$(wc -c < /tmp/build2.log)"
+          tail -n 30 /tmp/build2.log
+          if [ "$rc" != "0" ]; then
+            url=$(curl -sS --max-time 30 --data-urlencode "content@/tmp/build2.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+            echo "::error::easytier-android-jni build failed rc=$rc log=$url"
+            exit "$rc"
+          fi
+          ls -l /tmp/et/jnilibs/*/
+
+      - name: Commit libs if present
+        if: success()
         run: |
           set -eo pipefail
           mkdir -p app/src/easytierLibs/arm64-v8a app/src/easytierLibs/armeabi-v7a
-          cp /tmp/et/target/aarch64-linux-android/release/libeasytier_android_jni.so app/src/easytierLibs/arm64-v8a/
-          cp /tmp/et/target/aarch64-linux-android/release/libeasytier_ffi.so app/src/easytierLibs/arm64-v8a/
-          cp /tmp/et/target/armv7-linux-androideabi/release/libeasytier_android_jni.so app/src/easytierLibs/armeabi-v7a/
-          cp /tmp/et/target/armv7-linux-androideabi/release/libeasytier_ffi.so app/src/easytierLibs/armeabi-v7a/
+          for abi in arm64-v8a armeabi-v7a; do
+            for so in libeasytier_android_jni.so libeasytier_ffi.so; do
+              if [ -f "/tmp/et/jnilibs/$abi/$so" ]; then cp "/tmp/et/jnilibs/$abi/$so" "app/src/easytierLibs/$abi/"; fi
+            done
+          done
           ls -l app/src/easytierLibs/*/
-          du -sh app/src/easytierLibs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A app/src/easytierLibs
-          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
-          git push || echo "::warning::push failed, libs only in artifact"
-
-      - name: Trigger APK build when libs landed
-        if: success()
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git log --oneline -1
-          echo "note: GITHUB_TOKEN pushes do not trigger other workflows; main APK build will be triggered separately"
+          git commit -m "kernel: EasyTier 2.7.1 android libs (arm64-v8a/armeabi-v7a)" || echo nothing
+          git push || echo "::warning::push failed"
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: easytier-jni-libs
-          path: app/src/easytierLibs/**
+          path: /tmp/et/jnilibs/**
           if-no-files-found: ignore
