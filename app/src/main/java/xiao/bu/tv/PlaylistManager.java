@@ -1511,41 +1511,56 @@ final class PlaylistManager {
     }
 
     /**
-     * Combines every imported source into one new group ("合并频道"): channels are
-     * matched by the same canonical name across sources and their lines are
-     * appended in source order, so one row can fall back through several lines.
-     * The per-source groups are dropped from the visible catalog, which is how the
-     * old lists get hidden. The bundled "我的频道" group is left untouched because
-     * it is read from the packaged playlist.
+     * Builds one replacement group ("合并频道") that holds the bundled channels
+     * plus every imported channel: a bundled channel and an imported channel with
+     * the same canonical name collapse into a single row with all of their lines,
+     * bundled line first. The bundled group and the per-source groups are dropped
+     * from the visible catalog (that is how they get switched off), so nothing
+     * writes back into the packaged playlist.
      */
     private static ChannelCatalog.Group[] mergeCustomSourceLines(
             ChannelCatalog.Group[] groups) {
+        ChannelCatalog.Group builtIn = null;
+        int builtInIndex = -1;
         List<ChannelCatalog.Group> imported = new ArrayList<ChannelCatalog.Group>();
-        for (ChannelCatalog.Group group : groups) {
-            if (group.playlistSourceId.length() > 0) {
-                imported.add(group);
+        for (int index = 0; index < groups.length; index++) {
+            ChannelCatalog.Group group = groups[index];
+            if (group.playlistSourceId.length() == 0) {
+                if (builtIn == null) {
+                    builtIn = group;
+                    builtInIndex = index;
+                }
+                continue;
             }
+            imported.add(group);
         }
-        // A single source already merges duplicate names inside each group, so
-        // there is nothing to gain from replacing its groups.
-        if (imported.size() < 2) {
+        if (imported.isEmpty()) {
             return groups;
         }
-        ChannelBucket merged = new ChannelBucket();
-        for (ChannelCatalog.Group group : imported) {
-            for (Channel channel : group.channels) {
-                merged.add(channel);
+        ChannelBucket bucket = new ChannelBucket();
+        if (builtIn != null) {
+            for (Channel channel : builtIn.channels) {
+                bucket.add(channel);
             }
         }
-        List<Channel> channels = merged.channels;
+        for (ChannelCatalog.Group group : imported) {
+            for (Channel channel : group.channels) {
+                bucket.add(channel);
+            }
+        }
+        List<Channel> channels = bucket.channels;
         ChannelCatalog.Group combined = new ChannelCatalog.Group(MERGED_SOURCE_TITLE,
                 ChannelCatalog.SOURCE_CUSTOM,
                 channels.toArray(new Channel[channels.size()]),
                 MERGED_SOURCE_ID, MERGED_SOURCE_TITLE);
         List<ChannelCatalog.Group> kept = new ArrayList<ChannelCatalog.Group>(groups.length);
-        boolean placed = false;
-        for (ChannelCatalog.Group group : groups) {
-            if (group.playlistSourceId.length() > 0) {
+        boolean placed = builtInIndex < 0;
+        if (placed) {
+            kept.add(combined);
+        }
+        for (int index = 0; index < groups.length; index++) {
+            ChannelCatalog.Group group = groups[index];
+            if (index == builtInIndex || group.playlistSourceId.length() > 0) {
                 if (!placed) {
                     kept.add(combined);
                     placed = true;
@@ -1553,6 +1568,9 @@ final class PlaylistManager {
                 continue;
             }
             kept.add(group);
+        }
+        if (!placed) {
+            kept.add(combined);
         }
         return kept.toArray(new ChannelCatalog.Group[kept.size()]);
     }
