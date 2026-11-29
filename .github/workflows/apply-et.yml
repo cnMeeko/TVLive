@@ -19,23 +19,39 @@ jobs:
 
       - name: Download patch bundle
         run: |
-          set -e
-          curl -fL --retry 3 -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/ip2bgywMol"
-          echo "2038d2ea8d2f1b76c7e449b4785fda301cba249e77f17d7bc29c920736290f53  /tmp/et-patch.tgz" | sha256sum -c -
+          set -u
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/ip2bgywMol" || echo 000)
+          size=$(stat -c%s /tmp/et-patch.tgz 2>/dev/null || echo 0)
+          echo "http=$code size=$size"
+          if [ "$code" != "200" ]; then
+            echo "::error::CDN download failed http=$code size=$size"
+            head -c 300 /tmp/et-patch.tgz || true
+            exit 1
+          fi
+          actual=$(sha256sum /tmp/et-patch.tgz | cut -d' ' -f1)
+          if [ "$actual" != "2038d2ea8d2f1b76c7e449b4785fda301cba249e77f17d7bc29c920736290f53" ]; then
+            echo "::error::sha256 mismatch actual=$actual"
+            exit 1
+          fi
           tar tzf /tmp/et-patch.tgz | head -30
 
       - name: Apply and push
         run: |
-          set -e
-          tar xzf /tmp/et-patch.tgz -C .
+          set -u
+          tar xzf /tmp/et-patch.tgz -C . || { echo "::error::tar extract failed"; exit 1; }
           git config user.name "cnMeeko"
           git config user.email "cmd086@126.com"
           git add -A
           git status --short | head -30
-          git commit -m "feat: EasyTier 组网（高级设置卡片 + VpnService 内核集成 + 双版本 CI）"
-          git push
+          git commit -m "feat: EasyTier 组网（高级设置卡片 + VpnService 内核集成 + 双版本 CI）" | tail -5
+          if ! git push 2>/tmp/push.log; then
+            echo "::error::git push failed: $(tail -c 400 /tmp/push.log | tr '\n' ' ')"
+            exit 1
+          fi
+          git log --oneline -1
 
       - name: Trigger APK build
+        if: success()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
