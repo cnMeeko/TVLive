@@ -13,22 +13,40 @@ permissions:
 jobs:
   apply:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Probe push permission
+      - name: Download patch bundle and apply
         run: |
+          exec > >(tee /tmp/apply.log) 2>&1
           set -u
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/ip2bgywMol" || echo 000)
+          size=$(stat -c%s /tmp/et-patch.tgz 2>/dev/null || echo 0)
+          echo "http=$code size=$size"
+          if [ "$code" != "200" ]; then echo "::error::CDN download failed http=$code size=$size"; exit 1; fi
+          actual=$(sha256sum /tmp/et-patch.tgz | cut -d' ' -f1)
+          if [ "$actual" != "2038d2ea8d2f1b76c7e449b4785fda301cba249e77f17d7bc29c920736290f53" ]; then
+            echo "::error::sha256 mismatch actual=$actual"; exit 1
+          fi
+          tar xzf /tmp/et-patch.tgz -C . || { echo "::error::extract failed"; exit 1; }
           git config user.name "cnMeeko"
           git config user.email "cmd086@126.com"
-          git commit --allow-empty -m "probe: can GITHUB_TOKEN push?" > /tmp/probe.log 2>&1 || true
-          git push origin HEAD:main --verbose > /tmp/push.log 2>&1
-          rc=$?
-          echo "push rc=$rc"
-          if [ "$rc" != "0" ]; then
-            url=$(curl -sS --max-time 20 -F "content=@/tmp/push.log" https://dpaste.org/api/ | tr -d '"' || echo none)
-            echo "::error::push failed rc=$rc log=$url"
-            exit 1
-          fi
-          echo "::notice::push ok"
+          git add -A
+          git status --short
+          git commit -m "feat: EasyTier 组网（高级设置卡片 + VpnService 内核集成 + 双版本 CI）" || echo "nothing to commit"
+          git push origin HEAD:main || { echo "::error::push failed"; exit 1; }
+          git log --oneline -2
+
+      - name: Report failure
+        if: failure()
+        run: |
+          url=$(curl -sS --max-time 25 -F "content=@/tmp/apply.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+          echo "::error::apply failed, log: $url"
+
+      - name: Trigger APK build
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run android-build.yml --ref main || echo "::warning::dispatch failed"
