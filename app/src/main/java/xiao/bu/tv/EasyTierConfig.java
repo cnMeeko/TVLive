@@ -26,8 +26,8 @@ final class EasyTierConfig {
     static EasyTierConfig load(Context context) {
         EasyTierConfig config = new EasyTierConfig();
         SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-        config.dhcp = prefs.getBoolean("dhcp", true);
         config.ipv4 = prefs.getString("ipv4", "");
+        config.dhcp = config.ipv4.trim().length() == 0;
         config.prefix = prefs.getInt("prefix", 24);
         config.networkName = prefs.getString("network_name", "");
         config.networkSecret = prefs.getString("network_secret", "");
@@ -62,8 +62,19 @@ final class EasyTierConfig {
     }
 
     void applyJson(JSONObject json) {
-        dhcp = json.optBoolean("dhcp", dhcp);
         ipv4 = json.optString("ipv4", ipv4).trim();
+        if (ipv4.indexOf('/') > 0) {
+            String[] parts = ipv4.split("/");
+            if (parts.length == 2) {
+                ipv4 = parts[0].trim();
+                try {
+                    prefix = Integer.parseInt(parts[1].trim());
+                } catch (NumberFormatException invalid) {
+                    prefix = 24;
+                }
+            }
+        }
+        dhcp = ipv4.length() == 0;
         prefix = json.optInt("prefix", prefix);
         if (prefix < 1 || prefix > 32) prefix = 24;
         networkName = json.optString("networkName", networkName).trim();
@@ -85,6 +96,7 @@ final class EasyTierConfig {
         JSONObject json = new JSONObject();
         try {
             json.put("dhcp", dhcp);
+            json.put("staticAddress", staticAddress());
             json.put("ipv4", ipv4);
             json.put("prefix", prefix);
             json.put("networkName", networkName);
@@ -103,7 +115,7 @@ final class EasyTierConfig {
         builder.append("# TVLive EasyTier instance\n");
         builder.append("instance_name = \"").append(escape(instanceName)).append("\"\n");
         builder.append("hostname = \"").append(escape(instanceName)).append("-tv\"\n");
-        if (dhcp || ipv4.length() == 0) {
+        if (ipv4.length() == 0) {
             builder.append("dhcp = true\n");
         } else {
             builder.append("ipv4 = \"").append(escape(ipv4)).append('/').append(prefix)
@@ -121,6 +133,12 @@ final class EasyTierConfig {
         }
         builder.append("\n[flags]\nenable_encryption = true\n");
         return builder.toString();
+    }
+
+    /** "" when DHCP, otherwise "ip/prefix" used for the TUN address. */
+    String staticAddress() {
+        if (ipv4 == null || ipv4.trim().length() == 0) return "";
+        return ipv4.trim() + "/" + (prefix < 1 || prefix > 32 ? 24 : prefix);
     }
 
     static String normalizeNode(String raw) {

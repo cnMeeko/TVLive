@@ -66,17 +66,14 @@
       <section id="etSection">
         <h2>EasyTier 组网</h2>
         <p class="hint" id="etStatus">读取中…</p>
-        <div class="browser-setting-row">
-          <div class="browser-setting-copy">
-            <label for="etDhcp">虚拟 IPv4 地址</label>
-            <div class="hint">勾选 DHCP 由 EasyTier 服务器分配；取消后手动填写</div>
-          </div>
-          <input id="etDhcp" aria-label="DHCP" type="checkbox" onchange="renderEasyTierForm()" />
-        </div>
         <div class="et-field et-ip-row">
-          <input id="etIpv4" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="10.144.144.1" />
-          <span class="et-slash">/</span>
-          <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" />
+          <label for="etIpv4" style="display:block;margin-bottom:6px;">虚拟 IPv4 地址</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="etIpv4" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="留空 = 自动分配（DHCP）" oninput="updateEasyTierIpv4()" />
+            <span class="et-slash">/</span>
+            <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" oninput="updateEasyTierIpv4()" style="width:80px;flex:0 0 80px;" />
+          </div>
+          <div class="hint">留空由 EasyTier 服务器自动分配（DHCP）；填写则为自定义地址，例如 10.144.144.10</div>
         </div>
         <div class="et-field">
           <label for="etNetworkName">网络名称</label>
@@ -98,7 +95,9 @@
         <div class="actions">
           <button id="etSave" onclick="saveEasyTier()">保存并连接</button>
           <button id="etDisconnect" onclick="disconnectEasyTier()">断开</button>
+          <button id="etLogToggle" onclick="toggleEasyTierLog()">诊断日志</button>
         </div>
+        <pre id="etLog" class="et-log" hidden></pre>
       </section>
       <section>
         <h2>GitHub 连接</h2>
@@ -203,6 +202,9 @@
         .et-node-row button { flex: 0 0 auto; }
         .et-add-node { width: 100%; border-style: dashed; }
         .et-disabled { opacity: .9; background-color: #111111; color: #8b8b8b; border-color: #333333; }
+        .et-log { margin-top: 10px; padding: 8px; max-height: 240px; overflow: auto; white-space: pre-wrap;
+          word-break: break-all; background: #0e0e0e; color: #b9b9b9; border: 1px solid #2a2a2a;
+          border-radius: 8px; font-size: 12px; line-height: 1.5; }
       </style>
     </main>
     <div id="message" class="message"></div>

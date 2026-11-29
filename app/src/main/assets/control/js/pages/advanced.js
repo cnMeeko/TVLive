@@ -239,6 +239,7 @@ startPage();
 /* ---------- EasyTier ---------- */
 var etForm = null;
 var etPollTimer = null;
+var etLogVisible = false;
 var ET_STATE_TEXT = {idle: "未连接", connecting: "正在连接…", running: "已连接",
   error: "连接失败", unsupported: "不可用"};
 
@@ -264,6 +265,25 @@ function describeEasyTier(data) {
   return text;
 }
 
+function renderEasyTierLog(data) {
+  var node = document.getElementById("etLog");
+  if (!node) return;
+  var lines = data && data.log ? data.log : [];
+  node.textContent = lines.length ? lines.join("\n") : "（暂无日志）";
+  node.hidden = !etLogVisible;
+}
+
+function toggleEasyTierLog() {
+  etLogVisible = !etLogVisible;
+  var node = document.getElementById("etLog");
+  if (node && etLogVisible) {
+    node.hidden = false;
+    node.scrollTop = node.scrollHeight;
+  } else if (node) {
+    node.hidden = true;
+  }
+}
+
 function renderEasyTierNodes() {
   var list = document.getElementById("etNodeList");
   if (!list || !etForm) return;
@@ -286,25 +306,25 @@ function renderEasyTierNodes() {
 
 function renderEasyTierForm() {
   if (!etForm) return;
-  var dhcp = document.getElementById("etDhcp");
   var ip = document.getElementById("etIpv4");
   var prefix = document.getElementById("etPrefix");
   var name = document.getElementById("etNetworkName");
   var secret = document.getElementById("etNetworkSecret");
-  if (dhcp) dhcp.checked = !!etForm.dhcp;
-  if (ip) {
-    if (!ip.value) ip.value = etForm.ipv4 || "";
-    ip.disabled = !!etForm.dhcp;
-    ip.className = etForm.dhcp ? "et-disabled" : "";
-  }
-  if (prefix) {
-    prefix.value = etForm.prefix || 24;
-    prefix.disabled = !!etForm.dhcp;
-    prefix.className = etForm.dhcp ? "et-disabled" : "";
-  }
+  if (ip && document.activeElement !== ip) ip.value = etForm.ipv4 || "";
+  if (prefix && document.activeElement !== prefix) prefix.value = etForm.prefix || 24;
   if (name) name.value = etForm.networkName || "";
   if (secret) secret.value = etForm.networkSecret || "";
   renderEasyTierNodes();
+}
+
+function updateEasyTierIpv4() {
+  if (!etForm) etForm = {};
+  var ip = document.getElementById("etIpv4");
+  var prefix = document.getElementById("etPrefix");
+  etForm.ipv4 = ip ? ip.value.trim() : "";
+  etForm.prefix = prefix ? (parseInt(prefix.value, 10) || 24) : 24;
+  setEasyTierStatusText((etForm.ipv4 ? "自定义地址 " + etForm.ipv4 : "自动分配（DHCP）")
+    + " · 保存后自动连接");
 }
 
 function readEasyTierNodes() {
@@ -353,6 +373,7 @@ function applyEasyTier(data) {
   setEasyTierStatusText(describeEasyTier(data));
   var save = document.getElementById("etSave");
   if (save) save.disabled = !data.supported;
+  renderEasyTierLog(data);
   if (!data.supported && data.reason) setEasyTierStatusText(data.reason);
 }
 
@@ -384,22 +405,21 @@ function pollEasyTier(times) {
 
 function saveEasyTier() {
   if (!etForm) return;
-  var dhcp = document.getElementById("etDhcp");
   var ip = document.getElementById("etIpv4");
   var prefix = document.getElementById("etPrefix");
   var name = document.getElementById("etNetworkName");
   var secret = document.getElementById("etNetworkSecret");
+  var ipValue = ip ? ip.value.trim() : "";
   var payload = {
     action: "save",
-    dhcp: !!(dhcp && dhcp.checked),
-    ipv4: ip ? ip.value.trim() : "",
+    ipv4: ipValue,
     prefix: prefix ? (parseInt(prefix.value, 10) || 24) : 24,
     networkName: name ? name.value.trim() : "",
     networkSecret: secret ? secret.value : "",
     nodes: readEasyTierNodes()
   };
-  if (!payload.dhcp && payload.ipv4.indexOf(".") < 0) {
-    toast("请填写虚拟 IPv4 地址，或勾选 DHCP 让服务器分配", true);
+  if (ipValue && ipValue.indexOf(".") < 0) {
+    toast("虚拟 IPv4 地址格式不对，留空则由服务器分配", true);
     return;
   }
   if (!payload.networkName) {
@@ -408,7 +428,8 @@ function saveEasyTier() {
   }
   var save = document.getElementById("etSave");
   if (save) save.disabled = true;
-  setEasyTierStatusText("正在保存并连接…");
+  setEasyTierStatusText((ipValue ? "正在保存并连接（自定义 " + ipValue + "）"
+    : "正在保存并连接（DHCP 自动分配）"));
   api("/api/easytier", payload, function (error, data) {
     if (save) save.disabled = false;
     if (error) {
@@ -418,8 +439,9 @@ function saveEasyTier() {
     }
     etForm = data.config || etForm;
     renderEasyTierForm();
-    toast("已保存，正在连接 EasyTier");
-    pollEasyTier(20);
+    renderEasyTierLog(data);
+    toast(ipValue ? "已保存，使用自定义地址连接" : "已保存，等待服务器分配地址");
+    pollEasyTier(30);
   }, 20000);
 }
 

@@ -3,15 +3,20 @@ package xiao.bu.tv;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.util.Log;
 
 import com.easytier.jni.EasyTierJNI;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.text.SimpleDateFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Locale;
 
 /** Shared EasyTier state, status reporting and connect/disconnect entry points. */
 final class EasyTier {
@@ -23,6 +28,10 @@ final class EasyTier {
     static final String STATE_RUNNING = "running";
     static final String STATE_ERROR = "error";
     static final String STATE_UNSUPPORTED = "unsupported";
+
+    private static final String LOG_TAG = "TVLiveEasyTier";
+    private static final int LOG_MAX = 70;
+    private static final ArrayDeque<String> LOG_LINES = new ArrayDeque<String>();
 
     private static volatile String state = STATE_IDLE;
     private static volatile String message = "未连接";
@@ -60,6 +69,21 @@ final class EasyTier {
     static synchronized void setNetwork(String ip, int routes) {
         virtualIp = ip == null ? "" : ip;
         routeCount = routes;
+    }
+
+    /** Appends one diagnostic line (also goes to logcat tag TVLiveEasyTier). */
+    static void log(String line) {
+        if (line == null) return;
+        String stamp = new SimpleDateFormat("HH:mm:ss", Locale.US).format(new Date());
+        String entry = stamp + " " + line;
+        try {
+            Log.i(LOG_TAG, line);
+        } catch (Throwable ignored) {
+        }
+        synchronized (LOG_LINES) {
+            LOG_LINES.addLast(entry);
+            while (LOG_LINES.size() > LOG_MAX) LOG_LINES.removeFirst();
+        }
     }
 
     static boolean kernelLoaded() {
@@ -100,6 +124,11 @@ final class EasyTier {
             json.put("virtualIp", virtualIp);
             json.put("routeCount", routeCount);
             json.put("config", config.toJson());
+            JSONArray log = new JSONArray();
+            synchronized (LOG_LINES) {
+                for (String line : LOG_LINES) log.put(line);
+            }
+            json.put("log", log);
             String reason = unsupportedReason();
             if (reason.length() > 0) json.put("reason", reason);
         } catch (Exception ignored) {
@@ -115,12 +144,14 @@ final class EasyTier {
             return;
         }
         setState(STATE_CONNECTING, "正在连接…");
+        log("准备发起连接");
         Intent intent = new Intent(context, EasyTierPrepActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try {
             context.startActivity(intent);
         } catch (Throwable error) {
             setState(STATE_ERROR, "无法发起连接: " + error);
+            log("启动授权页失败: " + error);
         }
     }
 
@@ -130,6 +161,7 @@ final class EasyTier {
         } catch (Throwable ignored) {
         }
         setState(STATE_IDLE, "已断开");
+        log("已断开");
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
@@ -142,6 +174,7 @@ final class EasyTier {
 
     /** Minimal view over EasyTierJNI.collectNetworkInfos() for one instance. */
     static final class Info {
+        boolean found;
         boolean running;
         String error = "";
         String virtualIp = "";
@@ -152,19 +185,24 @@ final class EasyTier {
             if (json == null || json.length() == 0) return info;
             try {
                 JSONObject root = new JSONObject(json);
-                JSONObject node = root.optJSONObject(instance);
+                JSONObject container = root;
+                JSONObject mapObject = root.optJSONObject("map");
+                if (mapObject != null) container = mapObject;
+                JSONObject node = container.optJSONObject(instance);
+                if (node == null) node = root.optJSONObject(instance);
                 if (node == null) {
-                    Iterator<String> keys = root.keys();
+                    Iterator<String> keys = container.keys();
                     while (keys.hasNext()) {
                         String key = keys.next();
-                        JSONObject candidate = root.optJSONObject(key);
-                        if (candidate != null) {
+                        JSONObject candidate = container.optJSONObject(key);
+                        if (candidate != null && looksLikeInstance(candidate)) {
                             node = candidate;
                             break;
                         }
                     }
                 }
                 if (node == null) return info;
+                info.found = true;
                 info.running = node.optBoolean("running", true);
                 info.error = node.optString("error_msg", node.optString("errorMsg", ""));
                 info.virtualIp = readVirtualIp(node);
@@ -187,6 +225,12 @@ final class EasyTier {
             } catch (Throwable ignored) {
             }
             return info;
+        }
+
+        private static boolean looksLikeInstance(JSONObject candidate) {
+            return candidate.has("my_node_info") || candidate.has("myNodeInfo")
+                    || candidate.has("running") || candidate.has("error_msg")
+                    || candidate.has("errorMsg") || candidate.has("routes");
         }
 
         private static String readVirtualIp(JSONObject node) {

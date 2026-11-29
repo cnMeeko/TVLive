@@ -1,6 +1,5 @@
 package xiao.bu.tv;
 
-import android.app.Service;
 import android.content.Intent;
 import android.net.VpnService;
 import android.os.Build;
@@ -12,8 +11,9 @@ import com.easytier.jni.EasyTierJNI;
 /** Owns the VpnService TUN device and the in-process EasyTier kernel instance. */
 public class EasyTierService extends VpnService {
     private static final String TAG = "EasyTierService";
-    private static final int IP_WAIT_ROUNDS = 40;
     private static final long IP_WAIT_INTERVAL_MS = 500L;
+    private static final long IP_WAIT_LIMIT_MS = 150000L;
+    private static final long MANUAL_FALLBACK_MS = 8000L;
     private static final long POLL_INTERVAL_MS = 5000L;
 
     private ParcelFileDescriptor tun;
@@ -25,6 +25,7 @@ public class EasyTierService extends VpnService {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (worker != null && worker.isAlive()) return START_STICKY;
         stopped = false;
+        EasyTier.log("服务启动 onStartCommand");
         worker = new Thread(new Runnable() {
             @Override public void run() {
                 runSession();
@@ -39,8 +40,15 @@ public class EasyTierService extends VpnService {
             fail(EasyTier.unsupportedReason());
             return;
         }
+        if (!EasyTier.kernelLoaded()) {
+            fail("EasyTier 内核未加载（安装包不含内核库）");
+            return;
+        }
         EasyTierConfig config = EasyTierConfig.load(this);
         String toml = config.toToml(EasyTier.INSTANCE);
+        String manual = config.staticAddress();
+        EasyTier.log("配置: network=" + config.networkName + " nodes=" + config.nodes.size()
+                + " mode=" + (manual.length() > 0 ? "手动 " + manual : "DHCP"));
         int result;
         try {
             result = EasyTierJNI.runNetworkInstance(toml);
@@ -49,26 +57,61 @@ public class EasyTierService extends VpnService {
             return;
         }
         if (result != 0) {
-            fail("EasyTier 内核启动失败: " + lastError());
+            fail("EasyTier 内核启动失败(" + result + "): " + lastError());
             return;
         }
+        EasyTier.log("内核实例已启动: " + EasyTier.INSTANCE);
 
-        EasyTier.Info info = waitForAddress();
-        if (stopped) return;
-        if (info == null) {
-            fail("15 秒内没有拿到虚拟 IP，请检查网络名称、网络密码和初始节点");
-            stopKernel();
-            return;
+        long startedAt = System.currentTimeMillis();
+        boolean attached = false;
+        while (!stopped) {
+            EasyTier.Info info = queryInfo();
+            if (info != null && info.found) {
+                if (!info.running) {
+                    fail("EasyTier 实例已停止: " + (info.error.length() == 0 ? "未知原因" : info.error));
+                    return;
+                }
+                if (info.virtualIp.length() > 0) {
+                    if (establish(info.virtualIp, info.routes)) {
+                        attached = true;
+                        appliedRoutes = joinRoutes(info.routes);
+                        EasyTier.setNetwork(info.virtualIp, info.routes.size());
+                        EasyTier.setState(EasyTier.STATE_RUNNING, "已连接 " + info.virtualIp);
+                        EasyTier.log("VPN 已建立: " + info.virtualIp + " routes=" + info.routes);
+                        break;
+                    }
+                    fail("VPN 接口创建失败（VPN 授权可能没给到）");
+                    return;
+                }
+            }
+            long elapsed = System.currentTimeMillis() - startedAt;
+            if (manual.length() > 0 && elapsed > MANUAL_FALLBACK_MS) {
+                if (establish(manual, emptyRoutes())) {
+                    attached = true;
+                    appliedRoutes = "";
+                    EasyTier.setNetwork(manual, 0);
+                    EasyTier.setState(EasyTier.STATE_RUNNING, "已连接 " + manual + "（自定义地址）");
+                    EasyTier.log("用自定义地址建立 VPN: " + manual);
+                    break;
+                }
+            }
+            if (elapsed > IP_WAIT_LIMIT_MS) {
+                fail("150 秒内没有拿到虚拟 IP，请检查网络名称、网络密码和初始节点");
+                return;
+            }
+            if ((elapsed % 5000L) < IP_WAIT_INTERVAL_MS) {
+                EasyTier.setState(EasyTier.STATE_CONNECTING,
+                        "内核已启动，等待虚拟 IP…（" + (elapsed / 1000) + " 秒）");
+            }
+            try {
+                Thread.sleep(IP_WAIT_INTERVAL_MS);
+            } catch (InterruptedException interrupted) {
+                return;
+            }
         }
-        if (!establish(info)) {
-            fail("VPN 接口创建失败（可能没有授权 VPN 权限）");
-            stopKernel();
-            return;
-        }
-        appliedRoutes = joinRoutes(info.routes);
-        EasyTier.setNetwork(info.virtualIp, info.routes.size());
-        EasyTier.setState(EasyTier.STATE_RUNNING, "已连接 " + info.virtualIp);
+        if (!attached || stopped) return;
 
+        long lastHeartbeat = 0L;
         while (!stopped) {
             try {
                 Thread.sleep(POLL_INTERVAL_MS);
@@ -77,41 +120,35 @@ public class EasyTierService extends VpnService {
             }
             if (stopped) break;
             EasyTier.Info latest = queryInfo();
-            if (latest == null) continue;
+            if (latest == null || !latest.found) {
+                long now = System.currentTimeMillis();
+                if (now - lastHeartbeat > 20000L) {
+                    lastHeartbeat = now;
+                    EasyTier.log("轮询未取到实例状态（内核可能仍在重连）");
+                }
+                continue;
+            }
             if (!latest.running) {
-                fail("EasyTier 实例已停止: " + (latest.error.length() == 0 ? "未知原因" : latest.error));
+                fail("EasyTier 实例已停止: "
+                        + (latest.error.length() == 0 ? "未知原因" : latest.error));
                 return;
             }
-            if (latest.virtualIp.length() > 0) {
-                EasyTier.setNetwork(latest.virtualIp, latest.routes.size());
-            }
             String routes = joinRoutes(latest.routes);
+            if (!latest.virtualIp.equals(EasyTier.virtualIp())) {
+                EasyTier.setNetwork(latest.virtualIp, latest.routes.size());
+                EasyTier.log("虚拟 IP 变化: " + latest.virtualIp);
+            }
             if (!routes.equals(appliedRoutes) && latest.routes.size() > 0) {
-                if (!establish(latest)) {
+                if (!establish(latest.virtualIp, latest.routes)) {
                     fail("更新 VPN 路由失败");
                     return;
                 }
                 appliedRoutes = routes;
                 EasyTier.setNetwork(latest.virtualIp, latest.routes.size());
                 EasyTier.setState(EasyTier.STATE_RUNNING, "已连接 " + latest.virtualIp);
+                EasyTier.log("路由已更新: " + routes);
             }
         }
-    }
-
-    private EasyTier.Info waitForAddress() {
-        for (int i = 0; i < IP_WAIT_ROUNDS && !stopped; i++) {
-            EasyTier.Info info = queryInfo();
-            if (info != null) {
-                if (!info.running) return null;
-                if (info.virtualIp.length() > 0) return info;
-            }
-            try {
-                Thread.sleep(IP_WAIT_INTERVAL_MS);
-            } catch (InterruptedException interrupted) {
-                return null;
-            }
-        }
-        return null;
     }
 
     private EasyTier.Info queryInfo() {
@@ -120,28 +157,30 @@ public class EasyTierService extends VpnService {
             return EasyTier.Info.parse(json, EasyTier.INSTANCE);
         } catch (Throwable error) {
             Log.w(TAG, "collectNetworkInfos failed", error);
+            EasyTier.log("collectNetworkInfos 异常: " + describe(error));
             return null;
         }
     }
 
-    private boolean establish(EasyTier.Info info) {
+    private boolean establish(String address, java.util.List<String> routes) {
+        if (address == null || address.length() == 0) return false;
         closeTun();
-        String address = info.virtualIp;
         int slash = address.indexOf('/');
-        if (slash <= 0) return false;
-        String ip = address.substring(0, slash);
-        int prefix;
-        try {
-            prefix = Integer.parseInt(address.substring(slash + 1));
-        } catch (NumberFormatException invalid) {
-            prefix = 24;
+        String ip = slash > 0 ? address.substring(0, slash) : address;
+        int prefix = 24;
+        if (slash > 0) {
+            try {
+                prefix = Integer.parseInt(address.substring(slash + 1));
+            } catch (NumberFormatException invalid) {
+                prefix = 24;
+            }
         }
         try {
             Builder builder = new Builder();
             builder.setSession("TVLive EasyTier");
             builder.addAddress(ip, prefix);
             if (Build.VERSION.SDK_INT >= 21) builder.setMtu(1420);
-            for (String cidr : info.routes) {
+            for (String cidr : routes) {
                 String[] parts = cidr.split("/");
                 if (parts.length != 2) continue;
                 try {
@@ -150,17 +189,21 @@ public class EasyTierService extends VpnService {
                 }
             }
             tun = builder.establish();
-            if (tun == null) return false;
+            if (tun == null) {
+                EasyTier.log("establish 返回 null（VPN 未授权）");
+                return false;
+            }
             int fd = tun.getFd();
             int result = EasyTierJNI.setTunFd(EasyTier.INSTANCE, fd);
             if (result != 0) {
-                Log.w(TAG, "setTunFd failed: " + lastError());
+                EasyTier.log("setTunFd 失败(" + result + "): " + lastError());
+                closeTun();
                 return false;
             }
-            Log.i(TAG, "tun attached: " + ip + "/" + prefix + " routes=" + info.routes);
+            EasyTier.log("tun 已注入: " + ip + "/" + prefix + " fd=" + fd + " 路由 " + routes.size() + " 条");
             return true;
         } catch (Throwable error) {
-            Log.w(TAG, "establish failed", error);
+            EasyTier.log("establish 异常: " + describe(error));
             closeTun();
             return false;
         }
@@ -184,11 +227,16 @@ public class EasyTierService extends VpnService {
 
     private void fail(String message) {
         Log.w(TAG, message);
+        EasyTier.log("失败: " + message);
         EasyTier.setState(EasyTier.STATE_ERROR, message);
         closeTun();
         stopKernel();
         stopped = true;
         stopSelf();
+    }
+
+    private static java.util.List<String> emptyRoutes() {
+        return new java.util.ArrayList<String>();
     }
 
     private static String joinRoutes(java.util.List<String> routes) {
@@ -208,17 +256,20 @@ public class EasyTierService extends VpnService {
 
     private static String describe(Throwable error) {
         String message = error.getMessage();
-        return message == null || message.length() == 0 ? error.getClass().getName() : message;
+        if (message != null && message.length() > 0) return message;
+        return error.getClass().getName();
     }
 
     @Override
     public void onRevoke() {
+        EasyTier.log("VPN 授权被收回");
         EasyTier.setState(EasyTier.STATE_ERROR, "VPN 授权已被系统收回");
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
+        EasyTier.log("服务销毁");
         stopped = true;
         closeTun();
         stopKernel();

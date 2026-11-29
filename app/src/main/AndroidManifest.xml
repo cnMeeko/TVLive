@@ -89,7 +89,6 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleTop"
-            android:noHistory="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
         <service android:name=".LegacyWebGuardService" android:exported="false" />
         <service android:name=".LegacyWebCacheService" android:process=":web_browser" android:exported="false" />
