@@ -40,7 +40,6 @@ jobs:
           echo "SDK=$SDK"
           yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
-          ls "$SDK/platforms"
 
       - name: Build arm32 + arm64 APKs
         run: |
@@ -51,15 +50,20 @@ jobs:
 
       - name: Stage APK and OTA manifests
         run: |
-          set -e
+          set -eo pipefail
           mkdir -p out
           cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
           cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BADGING=$("$SDK/build-tools/35.0.0/aapt2" dump badging out/nTv.apk | sed -n '1p')
+          echo "badging: $BADGING"
+          case "$BADGING" in *"name='com.cnmeeko.tvlive'"*) echo "package ok" ;; *) echo "::error::unexpected package in APK"; exit 1 ;; esac
+          VCODE=$(printf '%s' "$BADGING" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")
+          VNAME=$(printf '%s' "$BADGING" | sed -E "s/.*versionName='([^']*)'.*/\1/")
+          echo "versionCode=$VCODE versionName=$VNAME"
+          export VCODE VNAME
           python3 - <<'PY'
-          import hashlib, json, re
-          src = open('app/build.gradle', encoding='utf-8').read()
-          vcode = int(re.search(r'versionCode\s+(\d+)', src).group(1))
-          vname = re.search(r"versionName\s+'([^']+)'", src).group(1)
+          import hashlib, json, os
           base = 'https://github.com/cnMeeko/TVLive/releases/latest/download/'
           def sha(path):
               h = hashlib.sha256()
@@ -70,8 +74,8 @@ jobs:
           s32 = sha('out/nTv.apk')
           s64 = sha('out/nTv64.apk')
           manifest = {
-              'versionCode': vcode,
-              'versionName': vname,
+              'versionCode': int(os.environ['VCODE']),
+              'versionName': os.environ['VNAME'],
               'apkUrl': base + 'nTv.apk',
               'apk32Url': base + 'nTv.apk',
               'apk64Url': base + 'nTv64.apk',
