@@ -49,12 +49,42 @@ jobs:
           ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug
           find app/build/outputs/apk -name '*.apk' -printf '%p %s bytes\n'
 
-      - name: Stage APK files
+      - name: Stage APK and OTA manifests
         run: |
           set -e
           mkdir -p out
           cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
           cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
+          python3 - <<'PY'
+          import hashlib, json, re
+          src = open('app/build.gradle', encoding='utf-8').read()
+          vcode = int(re.search(r'versionCode\s+(\d+)', src).group(1))
+          vname = re.search(r"versionName\s+'([^']+)'", src).group(1)
+          base = 'https://github.com/cnMeeko/TVLive/releases/latest/download/'
+          def sha(path):
+              h = hashlib.sha256()
+              with open(path, 'rb') as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b''):
+                      h.update(chunk)
+              return h.hexdigest()
+          s32 = sha('out/nTv.apk')
+          s64 = sha('out/nTv64.apk')
+          manifest = {
+              'versionCode': vcode,
+              'versionName': vname,
+              'apkUrl': base + 'nTv.apk',
+              'apk32Url': base + 'nTv.apk',
+              'apk64Url': base + 'nTv64.apk',
+              'sha256': s32,
+              'sha25632': s32,
+              'sha25664': s64,
+              'releaseNotes': '我的频道单分组 / 菜单键二维码 5 秒自动收起 / 包名 com.cnmeeko.tvlive / OTA 指向本仓库'
+          }
+          text = json.dumps(manifest, ensure_ascii=False, indent=2) + '\n'
+          open('out/version.json', 'w', encoding='utf-8').write(text)
+          open('out/version-lite.json', 'w', encoding='utf-8').write(text)
+          print(text)
+          PY
           ls -l out
 
       - name: Publish release
@@ -63,5 +93,5 @@ jobs:
         run: |
           set -e
           TAG="tvlive-1.8.3-b${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" out/nTv.apk out/nTv64.apk --title "TVLive 1.8.3 build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置分组合并为单个「我的频道」（65 频道），菜单键二维码弹层 5 秒自动退出，包名 com.cnmeeko.tvlive（与原版共存不冲突）。nTv.apk 为 32 位（armeabi-v7a），nTv64.apk 为 64 位（arm64-v8a）。APK 使用 CI 调试签名：可直接安装；后续若提示签名不一致，先卸载旧版再装新版。"
+          gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive 1.8.3 build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库（version.json / version-lite.json 随 Release 一同提供）。APK 为 CI 调试签名，安装前先卸载原版。"
           echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
