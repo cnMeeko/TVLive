@@ -1,0 +1,67 @@
+name: Build TVLive APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'gradle/**'
+      - 'gradlew'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradle.properties'
+      - 'plugins/**'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android SDK components
+        run: |
+          set -e
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "SDK=$SDK"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
+          ls "$SDK/platforms"
+
+      - name: Build arm32 + arm64 APKs
+        run: |
+          set -e
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace :app:assembleArm32Debug :app:assembleArm64Debug
+          find app/build/outputs/apk -name '*.apk' -printf '%p %s bytes\n'
+
+      - name: Stage APK files
+        run: |
+          set -e
+          mkdir -p out
+          cp app/build/outputs/apk/arm32/debug/app-arm32-debug.apk out/nTv.apk
+          cp app/build/outputs/apk/arm64/debug/app-arm64-debug.apk out/nTv64.apk
+          ls -l out
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          TAG="tvlive-1.8.3-b${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" out/nTv.apk out/nTv64.apk --title "TVLive 1.8.3 build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置分组合并为单个「我的频道」（65 频道），菜单键二维码弹层 5 秒自动退出，包名 com.cnmeeko.tvlive（与原版共存不冲突）。nTv.apk 为 32 位（armeabi-v7a），nTv64.apk 为 64 位（arm64-v8a）。APK 使用 CI 调试签名：可直接安装；后续若提示签名不一致，先卸载旧版再装新版。"
+          echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
