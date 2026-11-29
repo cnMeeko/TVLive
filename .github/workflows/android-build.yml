@@ -66,7 +66,6 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10950 \
             -storepass "$KS_PASS" -keypass "$KS_PASS" \
             -dname "CN=TVLive, OU=cnMeeko, O=TVLive, L=Zhangzhou, ST=Fujian, C=CN"
-          keytool -list -v -keystore "$RUNNER_TEMP/tvlive.jks" -storepass "$KS_PASS" | head -20 || true
           base64 -w0 "$RUNNER_TEMP/tvlive.jks" > ci/tvlive-signing.b64
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -139,7 +138,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          set -e
+          set -u
           TAG="tvlive-${TVLIVE_VERSION_NAME}-b${GITHUB_RUN_NUMBER}"
-          gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive ${TVLIVE_VERSION_NAME} build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」已按需合并为「合并频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库。版本号由 ci/versioncode.txt 与 ci/versionname.txt 控制，APK 使用仓库内固定 CI 签名（ci/tvlive-signing.b64）。"
-          echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          echo "publishing $TAG"
+          if gh release create "$TAG" out/nTv.apk out/nTv64.apk out/version.json out/version-lite.json --title "TVLive ${TVLIVE_VERSION_NAME} build ${GITHUB_RUN_NUMBER}" --target "$GITHUB_SHA" --notes "基于原作者 v1.8.3 源码：内置单分组「我的频道」已按需合并为「合并频道」，菜单键二维码 5 秒自动收起，包名 com.cnmeeko.tvlive，OTA 已指向本仓库。版本号由 ci/versioncode.txt 与 ci/versionname.txt 控制，APK 使用仓库内固定 CI 签名（ci/tvlive-signing.b64）。" 2>&1; then
+            echo "release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          else
+            echo "::error::gh release create failed for $TAG"
+            exit 1
+          fi
