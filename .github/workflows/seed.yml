@@ -1,9 +1,8 @@
 name: Seed TVLive 1.8.3
 
+# 仅保留手动触发：防止误改本文件时重新覆写仓库。
+# 如需重新导入上游源码，在 Actions 页面手动 Run workflow。
 on:
-  push:
-    paths:
-      - .github/workflows/seed.yml
   workflow_dispatch:
 
 permissions:
@@ -23,12 +22,10 @@ jobs:
           set -x
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
           curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
-          ls -l /tmp/src.zip
           unzip -q /tmp/src.zip -d /tmp/src
           cp -a /tmp/src/NativeWasmTv-master/. .
           echo "files=$(find . -type f | wc -l)"
           curl -fsSL --retry 3 -o /tmp/tvlive.patch "https://aka.doubaocdn.com/s/hWRCEruP0N"
-          wc -c /tmp/tvlive.patch
           ACT=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)
           echo "patch_sha=$ACT"
           [ "$ACT" = "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96" ]
@@ -36,7 +33,6 @@ jobs:
           grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt
           grep -c 'com.cnmeeko.tvlive' app/build.gradle
           grep -c 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java
-          rm -f .github/tvlive/tvlive-183.patch.gz.b64 debug-seed.log
           git config user.name cnMeeko
           git config user.email cnMeeko@users.noreply.github.com
           git add -A -f -- . ':!.github/workflows'
@@ -46,7 +42,6 @@ jobs:
       - name: Save trace
         if: failure()
         run: |
-          set -eo pipefail
           cp /tmp/seed-trace.log debug-seed.log || true
           git config user.name cnMeeko
           git config user.email cnMeeko@users.noreply.github.com
