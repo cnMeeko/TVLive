@@ -1,0 +1,45 @@
+name: Apply merge-lines patch
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/apply-merge-lines.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install patched files
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/m"
+          dl() {
+            url="$1"; sha="$2"; dest="$3"
+            curl -fsSL "$url" -o "$RUNNER_TEMP/m/src"
+            got=$(sha256sum "$RUNNER_TEMP/m/src" | cut -d' ' -f1)
+            if [ "$got" != "$sha" ]; then
+              echo "::error::sha256 mismatch for $dest: got $got want $sha"
+              exit 1
+            fi
+            mkdir -p "$(dirname "$dest")"
+            cp "$RUNNER_TEMP/m/src" "$dest"
+            echo "installed $dest"
+          }
+          dl https://aka.doubaocdn.com/s/ldR9Mk17bG bf05e834399cfb671bb8e05bf0dbabb8472e19025ea4ca6bcfd622b5c8cf677b app/src/main/java/xiao/bu/tv/PlaylistManager.java
+          dl https://aka.doubaocdn.com/s/TUUStUNYrF 910e91ee0f00f7ffad564b014dc2e11b861c8efb1e9d9abafc342bc735c81d67 app/src/main/java/xiao/bu/tv/ChannelCatalogStore.java
+          dl https://aka.doubaocdn.com/s/KBdIKcKvv1 06ac0fb3a58562437cfccd363c1d162f3f9875761325c205a3fb45d5397a33ec app/src/main/java/xiao/bu/tv/MainActivity.java
+          dl https://aka.doubaocdn.com/s/gfOAiU0Hlk bfbc81c2255ecf50b668d7e0bb267db32898642b300eb6fa005678a3216a831f app/src/main/assets/control/pages/channels.html
+          dl https://aka.doubaocdn.com/s/obT72MO4uS 72ffe4233c7f1ef93442757b1c0d40d5a0466f568288d7d73370e6e9e172cf2f app/src/main/assets/control/js/pages/channels.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app/src/main/java/xiao/bu/tv/PlaylistManager.java app/src/main/java/xiao/bu/tv/ChannelCatalogStore.java app/src/main/java/xiao/bu/tv/MainActivity.java app/src/main/assets/control/pages/channels.html app/src/main/assets/control/js/pages/channels.js
+          git diff --cached --stat
+          git commit -m "feat: merge same-channel lines from imported sources into built-in channels (toggle in 频道配置)"
+          git push
