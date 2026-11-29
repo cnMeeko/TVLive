@@ -22,23 +22,36 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
           unzip -q /tmp/src.zip -d /tmp/src
           cp -a /tmp/src/NativeWasmTv-master/. .
-          echo "files: $(find . -type f | wc -l)"
+          echo "wiped+filled files: $(find . -type f | wc -l)"
+          echo "github dir still here: $(test -f .github/tvlive/tvlive-183.patch.gz.b64 && echo yes || echo no)"
 
       - name: Apply TVLive patch
         run: |
           set -eo pipefail
-          base64 -d .github/tvlive/tvlive-183.patch.gz.b64 | gunzip > /tmp/tvlive.patch
+          phase() {
+            local name="$1"; shift
+            local out rc
+            set +e
+            out=$(eval "$*" 2>&1); rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              echo "::error::PHASE[$name] rc=$rc :: $(printf '%s' "$out" | tail -8 | tr '\n' '|')"
+              exit 1
+            fi
+            echo "PHASE OK: $name"
+          }
+          B=.github/tvlive/tvlive-183.patch.gz.b64
+          echo "blob: exists=$(test -f $B && echo yes || echo no) bytes=$(wc -c < $B || echo NA)"
+          phase decode "base64 -d $B | gunzip > /tmp/tvlive.patch"
+          phase size "wc -c /tmp/tvlive.patch"
+          phase head "head -2 /tmp/tvlive.patch"
           ACT=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)
-          echo "patch bytes: $(wc -c < /tmp/tvlive.patch) sha256: $ACT"
+          echo "patch sha256=$ACT"
           if [ "$ACT" != "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96" ]; then
-            echo "::error::PATCH SHA MISMATCH: $ACT"
+            echo "::error::SHA MISMATCH act=$ACT"
             exit 1
           fi
-          if ! OUT=$(git apply --whitespace=nowarn -v /tmp/tvlive.patch 2>&1); then
-            echo "::error::GIT APPLY FAILED: $(echo "$OUT" | tail -15 | tr '\n' '|')"
-            exit 1
-          fi
-          echo "$OUT"
+          phase git-apply "git apply --whitespace=nowarn -v /tmp/tvlive.patch"
           GRP=$(grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt || true)
           PKG=$(grep -c 'com.cnmeeko.tvlive' app/build.gradle || true)
           PANEL=$(grep -c 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java || true)
@@ -56,16 +69,16 @@ jobs:
           git add -A -f -- . ':!.github/workflows'
           echo "staged: $(git diff --cached --name-only | wc -l)"
           if ! OUT=$(git commit -m "Seed: upstream v1.8.3 source + TVLive patch" 2>&1); then
-            echo "::error::COMMIT FAILED: $(echo "$OUT" | tail -8 | tr '\n' '|')"
+            echo "::error::COMMIT FAILED: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
             exit 1
           fi
-          echo "$OUT"
+          printf '%s\n' "$OUT"
 
       - name: Push
         run: |
           set -eo pipefail
           if ! OUT=$(git push origin HEAD:main 2>&1); then
-            echo "::error::PUSH FAILED: $(echo "$OUT" | tail -8 | tr '\n' '|')"
+            echo "::error::PUSH FAILED: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
             exit 1
           fi
-          echo "$OUT"
+          printf '%s\n' "$OUT"
