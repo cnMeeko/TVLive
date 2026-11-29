@@ -22,42 +22,47 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
           unzip -q /tmp/src.zip -d /tmp/src
           cp -a /tmp/src/NativeWasmTv-master/. .
-          echo "wiped+filled files: $(find . -type f | wc -l)"
-          echo "github dir still here: $(test -f .github/tvlive/tvlive-183.patch.gz.b64 && echo yes || echo no)"
+          echo "files=$(find . -type f | wc -l) b64_kept=$(test -f .github/tvlive/tvlive-183.patch.gz.b64 && echo yes || echo no)"
 
-      - name: Apply TVLive patch
+      - name: Decode patch
         run: |
           set -eo pipefail
-          phase() {
-            local name="$1"; shift
-            local out rc
-            set +e
-            out=$(eval "$*" 2>&1); rc=$?
-            set -e
-            if [ "$rc" -ne 0 ]; then
-              echo "::error::PHASE[$name] rc=$rc :: $(printf '%s' "$out" | tail -8 | tr '\n' '|')"
-              exit 1
-            fi
-            echo "PHASE OK: $name"
-          }
           B=.github/tvlive/tvlive-183.patch.gz.b64
-          echo "blob: exists=$(test -f $B && echo yes || echo no) bytes=$(wc -c < $B || echo NA)"
-          phase decode "base64 -d $B | gunzip > /tmp/tvlive.patch"
-          phase size "wc -c /tmp/tvlive.patch"
-          phase head "head -2 /tmp/tvlive.patch"
+          echo "b64_bytes=$(wc -c < $B || true)"
+          echo "b64_sha=$(sha256sum $B | cut -d' ' -f1)"
+          echo "b64_head=$(head -c 32 $B)"
+          echo "b64_tail=$(tail -c 32 $B)"
+          python3 - <<'PY'
+          import base64, gzip
+          b = open('.github/tvlive/tvlive-183.patch.gz.b64','rb').read()
+          print('text_len', len(b), 'text_head', b[:4].hex(), 'contains_cr', b'\r' in b)
+          raw = base64.b64decode(b)
+          print('gz_bytes', len(raw), 'magic', raw[:3].hex())
+          data = gzip.decompress(raw)
+          open('/tmp/tvlive.patch','wb').write(data)
+          print('patch_bytes', len(data))
+          PY
+          echo "patch_size=$(wc -c < /tmp/tvlive.patch) patch_sha=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)"
+
+      - name: Apply patch
+        run: |
+          set -eo pipefail
           ACT=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)
-          echo "patch sha256=$ACT"
           if [ "$ACT" != "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96" ]; then
             echo "::error::SHA MISMATCH act=$ACT"
             exit 1
           fi
-          phase git-apply "git apply --whitespace=nowarn -v /tmp/tvlive.patch"
+          if ! OUT=$(git apply --whitespace=nowarn -v /tmp/tvlive.patch 2>&1); then
+            echo "::error::APPLY FAILED :: $(printf '%s' "$OUT" | tail -15 | tr '\n' '|')"
+            exit 1
+          fi
+          printf '%s\n' "$OUT"
           GRP=$(grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt || true)
           PKG=$(grep -c 'com.cnmeeko.tvlive' app/build.gradle || true)
           PANEL=$(grep -c 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java || true)
           echo "merged_entries=$GRP pkg_hits=$PKG panel_hits=$PANEL"
           if [ "$GRP" -lt 80 ] || [ "$PKG" -lt 1 ] || [ "$PANEL" -lt 2 ]; then
-            echo "::error::PATCH APPLIED BUT CHECKS FAILED g=$GRP p=$PKG h=$PANEL"
+            echo "::error::CHECKS FAILED g=$GRP p=$PKG h=$PANEL"
             exit 1
           fi
 
@@ -67,9 +72,9 @@ jobs:
           git config user.name cnMeeko
           git config user.email cnMeeko@users.noreply.github.com
           git add -A -f -- . ':!.github/workflows'
-          echo "staged: $(git diff --cached --name-only | wc -l)"
+          echo "staged=$(git diff --cached --name-only | wc -l)"
           if ! OUT=$(git commit -m "Seed: upstream v1.8.3 source + TVLive patch" 2>&1); then
-            echo "::error::COMMIT FAILED: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
+            echo "::error::COMMIT FAILED :: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
             exit 1
           fi
           printf '%s\n' "$OUT"
@@ -78,7 +83,7 @@ jobs:
         run: |
           set -eo pipefail
           if ! OUT=$(git push origin HEAD:main 2>&1); then
-            echo "::error::PUSH FAILED: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
+            echo "::error::PUSH FAILED :: $(printf '%s' "$OUT" | tail -8 | tr '\n' '|')"
             exit 1
           fi
           printf '%s\n' "$OUT"
