@@ -56,9 +56,15 @@ jobs:
 
       - name: Build easytier-ffi + android-jni (arm64 + armv7)
         run: |
-          set -eo pipefail
-          ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
-          ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
+          rc=0
+          {
+            set -x
+            ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
+            ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
+          } > /tmp/build.log 2>&1 || rc=$?
+          echo "$rc" > /tmp/build.rc
+          tail -n 300 /tmp/build.log
+          if [ "$rc" != "0" ]; then echo "::error::kernel build failed rc=$rc"; exit "$rc"; fi
           ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
 
       - name: Collect libs and commit
@@ -76,6 +82,27 @@ jobs:
           git add -A app/src/easytierLibs
           git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
           git push || echo "::warning::push failed, libs only in artifact"
+
+      - name: Report build result to repo
+        if: always()
+        run: |
+          set +e
+          rc=$(cat /tmp/build.rc 2>/dev/null || echo missing)
+          {
+            echo "# kernel build result rc=$rc"
+            echo "## env"
+            uname -a
+            echo "NDK=$ANDROID_NDK_HOME"
+            rustc --version
+            cargo ndk --version 2>/dev/null || true
+            echo "## tail of build log"
+            tail -n 250 /tmp/build.log 2>/dev/null
+          } > ci/kernel-build.log
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci/kernel-build.log
+          git commit -m "ci: kernel build log rc=$rc" || true
+          git push || true
 
       - uses: actions/upload-artifact@v4
         with:
