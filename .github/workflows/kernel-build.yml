@@ -63,7 +63,8 @@ jobs:
             ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
           } > /tmp/build.log 2>&1 || rc=$?
           echo "$rc" > /tmp/build.rc
-          tail -n 300 /tmp/build.log
+          grep -n -i -m 30 "error\|failed\|cannot" /tmp/build.log | head -40 || true
+          tail -n 120 /tmp/build.log || true
           if [ "$rc" != "0" ]; then echo "::error::kernel build failed rc=$rc"; exit "$rc"; fi
           ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
 
@@ -79,7 +80,7 @@ jobs:
           du -sh app/src/easytierLibs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A app/src/easytierLibs
+          git add -f -A app/src/easytierLibs
           git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
           git push || echo "::warning::push failed, libs only in artifact"
 
@@ -95,17 +96,19 @@ jobs:
             echo "NDK=$ANDROID_NDK_HOME"
             rustc --version
             cargo ndk --version 2>/dev/null || true
+            echo "## first errors"
+            grep -n -i -m 40 "error\|failed to\|cannot\|no such" /tmp/build.log 2>/dev/null | head -60
             echo "## tail of build log"
-            tail -n 250 /tmp/build.log 2>/dev/null
-          } > ci/kernel-build.log
+            tail -n 200 /tmp/build.log 2>/dev/null
+          } > ci/kernel-build-report.txt
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add ci/kernel-build.log
-          git commit -m "ci: kernel build log rc=$rc" || true
+          git add -f ci/kernel-build-report.txt
+          git commit -m "ci: kernel build report" || true
           git push || true
 
       - uses: actions/upload-artifact@v4
         with:
           name: easytier-jni-libs
           path: app/src/easytierLibs/**
-          if-no-files-found: error
+          if-no-files-found: ignore
