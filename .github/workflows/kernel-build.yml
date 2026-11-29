@@ -1,0 +1,84 @@
+name: Build EasyTier kernel libs
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'ci/kernel-build-trigger.txt'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kernel-build
+  cancel-in-progress: true
+
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.95 + android targets
+        run: |
+          set -e
+          rustup toolchain install 1.95 --profile minimal --target aarch64-linux-android,armv7-linux-androideabi
+          rustup default 1.95
+          rustc --version
+          rustup target list --installed
+
+      - name: Locate NDK
+        run: |
+          set -e
+          NDK="${ANDROID_NDK_LATEST_HOME:-}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK=$(ls -d /usr/local/lib/android/sdk/ndk/* 2>/dev/null | sort -V | tail -1)
+          fi
+          echo "NDK=$NDK"
+          [ -d "$NDK" ] || { echo "::error::no NDK found"; exit 1; }
+          echo "ANDROID_NDK_HOME=$NDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK" >> "$GITHUB_ENV"
+
+      - name: Install build tools
+        run: |
+          set -e
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq protobuf-compiler cmake
+          cargo install cargo-ndk --locked
+
+      - name: Clone EasyTier v2.7.1
+        run: |
+          set -e
+          git clone --depth 1 --branch v2.7.1 https://github.com/EasyTier/EasyTier /tmp/et
+          ls /tmp/et/easytier-contrib
+
+      - name: Build easytier-ffi + android-jni (arm64 + armv7)
+        run: |
+          set -eo pipefail
+          ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
+          ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
+          ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
+
+      - name: Collect libs and commit
+        run: |
+          set -eo pipefail
+          mkdir -p app/src/easytierLibs/arm64-v8a app/src/easytierLibs/armeabi-v7a
+          cp /tmp/et/target/aarch64-linux-android/release/libeasytier_android_jni.so app/src/easytierLibs/arm64-v8a/
+          cp /tmp/et/target/aarch64-linux-android/release/libeasytier_ffi.so app/src/easytierLibs/arm64-v8a/
+          cp /tmp/et/target/armv7-linux-androideabi/release/libeasytier_android_jni.so app/src/easytierLibs/armeabi-v7a/
+          cp /tmp/et/target/armv7-linux-androideabi/release/libeasytier_ffi.so app/src/easytierLibs/armeabi-v7a/
+          ls -l app/src/easytierLibs/*/
+          du -sh app/src/easytierLibs
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A app/src/easytierLibs
+          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
+          git push || echo "::warning::push failed, libs only in artifact"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easytier-jni-libs
+          path: app/src/easytierLibs/**
+          if-no-files-found: error
