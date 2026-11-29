@@ -21,12 +21,12 @@ jobs:
         run: |
           exec > >(tee /tmp/apply.log) 2>&1
           set -u
-          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/ip2bgywMol" || echo 000)
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/xUvgh0dtCy" || echo 000)
           size=$(stat -c%s /tmp/et-patch.tgz 2>/dev/null || echo 0)
           echo "http=$code size=$size"
           if [ "$code" != "200" ]; then echo "::error::CDN download failed http=$code size=$size"; exit 1; fi
           actual=$(sha256sum /tmp/et-patch.tgz | cut -d' ' -f1)
-          if [ "$actual" != "2038d2ea8d2f1b76c7e449b4785fda301cba249e77f17d7bc29c920736290f53" ]; then
+          if [ "$actual" != "8c672fa13b67583d29915fa2726203b50da53942f487766ba2f47be32c4016b3" ]; then
             echo "::error::sha256 mismatch actual=$actual"; exit 1
           fi
           tar xzf /tmp/et-patch.tgz -C . || { echo "::error::extract failed"; exit 1; }
