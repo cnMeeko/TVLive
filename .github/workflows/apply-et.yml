@@ -1,0 +1,42 @@
+name: Apply EasyTier feature patch
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/apply-et.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download patch bundle
+        run: |
+          set -e
+          curl -fL --retry 3 -o /tmp/et-patch.tgz "https://aka.doubaocdn.com/s/ip2bgywMol"
+          echo "2038d2ea8d2f1b76c7e449b4785fda301cba249e77f17d7bc29c920736290f53  /tmp/et-patch.tgz" | sha256sum -c -
+          tar tzf /tmp/et-patch.tgz | head -30
+
+      - name: Apply and push
+        run: |
+          set -e
+          tar xzf /tmp/et-patch.tgz -C .
+          git config user.name "cnMeeko"
+          git config user.email "cmd086@126.com"
+          git add -A
+          git status --short | head -30
+          git commit -m "feat: EasyTier 组网（高级设置卡片 + VpnService 内核集成 + 双版本 CI）"
+          git push
+
+      - name: Trigger APK build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh workflow run android-build.yml --ref main || echo "::warning::workflow dispatch failed"
