@@ -1,0 +1,52 @@
++ echo PWD=/home/runner/work/TVLive/TVLive
+PWD=/home/runner/work/TVLive/TVLive
++ ls -la .github
+total 16
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 .
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 ..
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 tvlive
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 workflows
++ ls -la .github/tvlive
+total 16
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 .
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 ..
+-rw-r--r-- 1 runner runner 5690 Nov 29 13:12 tvlive-183.patch.gz.b64
++ find . -mindepth 1 -maxdepth 1 '!' -name .git '!' -name .github -exec rm -rf '{}' +
++ ls -la .github
+total 16
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 .
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 ..
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 tvlive
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 workflows
++ ls -la .github/tvlive
+total 16
+drwxr-xr-x 2 runner runner 4096 Nov 29 13:12 .
+drwxr-xr-x 4 runner runner 4096 Nov 29 13:12 ..
+-rw-r--r-- 1 runner runner 5690 Nov 29 13:12 tvlive-183.patch.gz.b64
++ curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
++ ls -l /tmp/src.zip
+-rw-r--r-- 1 runner runner 48466303 Nov 29 13:12 /tmp/src.zip
++ unzip -q /tmp/src.zip -d /tmp/src
++ ls /tmp/src
+NativeWasmTv-master
++ cp -a /tmp/src/NativeWasmTv-master/. .
+++ find . -type f
+++ wc -l
++ echo files=3859
+files=3859
++ sha256sum .github/tvlive/tvlive-183.patch.gz.b64
+1803fc03f2fee95fb7bba95492864e34e5e945dc6a66cbcc11c340717247ee3b  .github/tvlive/tvlive-183.patch.gz.b64
++ head -c 32 .github/tvlive/tvlive-183.patch.gz.b64
+H4sIAAAAAAAACtVca2/bxpr+7l8xzQFq+ echo
+
++ python3 -c 'import base64,gzip;b=open('\''.github/tvlive/tvlive-183.patch.gz.b64'\'','\''rb'\'').read();print('\''text_len'\'',len(b),'\''cr'\'',(13 in b));raw=base64.b64decode(b);print('\''gz_len'\'',len(raw),'\''magic'\'',raw[:3].hex());d=gzip.decompress(raw);open('\''/tmp/tvlive.patch'\'','\''wb'\'').write(d);print('\''patch_len'\'',len(d))'
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import base64,gzip;b=open('.github/tvlive/tvlive-183.patch.gz.b64','rb').read();print('text_len',len(b),'cr',(13 in b));raw=base64.b64decode(b);print('gz_len',len(raw),'magic',raw[:3].hex());d=gzip.decompress(raw);open('/tmp/tvlive.patch','wb').write(d);print('patch_len',len(d))
+                                                                                                                                                                                                     ~~~~~~~~~~~~~~~^^^^^
+  File "/usr/lib/python3.14/gzip.py", line 653, in decompress
+    decompressed = do.decompress(data[fp.tell():])
+zlib.error: Error -3 while decompressing data: invalid distance too far back
+text_len 5690 cr False
+gz_len 4211 magic 1f8b08
++ sync
