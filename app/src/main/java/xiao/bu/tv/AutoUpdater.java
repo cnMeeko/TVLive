@@ -32,9 +32,9 @@ final class AutoUpdater {
     static final String POPUP_PREFERENCE = "update_popup_enabled";
     interface ManifestReader { String read(String url) throws IOException; }
     private static final String TAG = "AutoUpdater";
-    private static final String IMPORTANT_VERSION_URL = "https://github.com/buhanzhe/NativeWasmTv/"
+    private static final String IMPORTANT_VERSION_URL = "https://github.com/cnMeeko/TVLive/"
             + "releases/latest/download/version.json";
-    private static final String LITE_VERSION_URL = "https://github.com/buhanzhe/NativeWasmTv/"
+    private static final String LITE_VERSION_URL = "https://github.com/cnMeeko/TVLive/"
             + "releases/latest/download/version-lite.json";
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
