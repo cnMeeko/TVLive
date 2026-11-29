@@ -1,0 +1,52 @@
+name: Collect kernel libs from artifact
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/collect-libs.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download easytier-jni-libs artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          gh run download 46286939409 -n easytier-jni-libs -D /tmp/libs --repo "$GITHUB_REPOSITORY"
+          find /tmp/libs -type f -name '*.so' -printf '%p %s\n'
+
+      - name: Copy libs and commit
+        run: |
+          set -e
+          mkdir -p app/src/easytierLibs/arm64-v8a app/src/easytierLibs/armeabi-v7a
+          for abi in arm64-v8a armeabi-v7a; do
+            for so in libeasytier_android_jni.so libeasytier_ffi.so; do
+              if [ -f "/tmp/libs/$abi/$so" ]; then cp "/tmp/libs/$abi/$so" "app/src/easytierLibs/$abi/"; fi
+            done
+          done
+          ls -l app/src/easytierLibs/*/
+          du -sh app/src/easytierLibs
+          git config user.name "cnMeeko"
+          git config user.email "cmd086@126.com"
+          git add -A app/src/easytierLibs
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "kernel: EasyTier 2.7.1 android libs (arm64-v8a/armeabi-v7a)"
+          for attempt in 1 2 3; do
+            if git pull --rebase origin main && git push origin HEAD:main; then echo "push ok on attempt $attempt"; exit 0; fi
+            sleep 5
+          done
+          echo "::error::push failed after retries"
+          exit 1
