@@ -62,13 +62,16 @@ jobs:
             ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
             ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
           } > /tmp/build.log 2>&1 || rc=$?
-          echo "$rc" > /tmp/build.rc
-          grep -n -i -m 30 "error\|failed\|cannot" /tmp/build.log | head -40 || true
-          tail -n 120 /tmp/build.log || true
-          if [ "$rc" != "0" ]; then echo "::error::kernel build failed rc=$rc"; exit "$rc"; fi
+          tail -n 60 /tmp/build.log || true
+          if [ "$rc" != "0" ]; then
+            url=$(curl -sS --max-time 30 -F "content=@/tmp/build.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+            echo "::error::kernel build failed rc=$rc log=$url"
+            exit "$rc"
+          fi
           ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
 
       - name: Collect libs and commit
+        if: success()
         run: |
           set -eo pipefail
           mkdir -p app/src/easytierLibs/arm64-v8a app/src/easytierLibs/armeabi-v7a
@@ -81,33 +84,11 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -f -A app/src/easytierLibs
-          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
-          git push || echo "::warning::push failed, libs only in artifact"
-
-      - name: Report build result to repo
-        if: always()
-        run: |
-          set +e
-          rc=$(cat /tmp/build.rc 2>/dev/null || echo missing)
-          {
-            echo "# kernel build result rc=$rc"
-            echo "## env"
-            uname -a
-            echo "NDK=$ANDROID_NDK_HOME"
-            rustc --version
-            cargo ndk --version 2>/dev/null || true
-            echo "## first errors"
-            grep -n -i -m 40 "error\|failed to\|cannot\|no such" /tmp/build.log 2>/dev/null | head -60
-            echo "## tail of build log"
-            tail -n 200 /tmp/build.log 2>/dev/null
-          } > ci/kernel-build-report.txt
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f ci/kernel-build-report.txt
-          git commit -m "ci: kernel build report" || true
-          git push || true
+          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)"
+          git push
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: easytier-jni-libs
           path: app/src/easytierLibs/**
