@@ -161,6 +161,20 @@ function saveAutoUpdateChannelList() {
     toast(input.checked ? "已开启冷启动自动更新" : "已关闭自动更新频道列表");
   });
 }
+function saveMergeSameChannelLines() {
+  var input = document.getElementById("mergeSameChannelLines");
+  input.disabled = true;
+  api("/api/settings", { mergeSameChannelLines: input.checked }, function (error) {
+    input.disabled = false;
+    if (error) {
+      input.checked = !input.checked;
+      toast(error.message, true);
+      return;
+    }
+    state.settings.mergeSameChannelLines = input.checked;
+    toast(input.checked ? "已开启合并同频道线路，正在重建列表" : "已关闭合并同频道线路");
+  });
+}
 
 function newPlaylistSource(name, location) {
   return {
@@ -1413,6 +1427,7 @@ function renderPageState() {
   var s = state.settings;
   document.getElementById("epgEnabled").checked = s.epgEnabled !== false;
   document.getElementById("autoUpdateChannelList").checked = s.autoUpdateChannelList === true;
+  document.getElementById("mergeSameChannelLines").checked = s.mergeSameChannelLines === true;
   playlistSources = JSON.parse(JSON.stringify(s.playlistSources || []));
   channelBaseSources = channelSourceSnapshot(playlistSources);
   var configuredEpgUrls = Array.isArray(s.epgUrls)

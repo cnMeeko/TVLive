@@ -269,6 +269,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
     private static final String AUTO_SWITCH_SOURCE = "auto_switch_source";
     private static final String AUTO_SWITCH_SOURCE_SECONDS = "auto_switch_source_seconds";
     private static final String AUTO_UPDATE_CHANNEL_LIST = "auto_update_channel_list";
+    private static final String MERGE_SAME_CHANNEL_LINES = "merge_same_channel_lines";
     private static final String REMOTE_CATALOG_URL = "remote_catalog_url";
 
     private static final String LIVE_DELAY_MODE = "live_delay_mode";
@@ -1247,6 +1248,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
     private volatile int autoSwitchSourceSeconds;
     private Runnable customSourceTimeout;
     private volatile boolean autoUpdateChannelList;
+    private volatile boolean mergeSameChannelLines;
     private volatile String remoteCatalogUrl = "";
     private volatile String remoteTakeoverSessionId = "";
     private volatile long lastRemoteTakeoverMessageAt;
@@ -1758,6 +1760,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         if (!SourceSwitchTimeout.valid(autoSwitchSourceSeconds)) autoSwitchSourceSeconds = 0;
         autoSwitchSource = autoSwitchSourceSeconds > 0;
         autoUpdateChannelList = preferences.getBoolean(AUTO_UPDATE_CHANNEL_LIST, false);
+        mergeSameChannelLines = preferences.getBoolean(MERGE_SAME_CHANNEL_LINES, false);
         // A socket lease cannot survive process death. Boot with the TV's own
         // saved channel; an online phone can establish a fresh lease afterwards.
         remoteCatalogUrl = "";
@@ -1776,6 +1779,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         refreshUiScaleForViewport(root.getWidth(), root.getHeight(), true);
         remoteInputMode = hasTelevisionUi();
         playlistManager = new PlaylistManager(this);
+        playlistManager.setMergeSameChannelLines(mergeSameChannelLines);
         loadFavoriteChannels(preferences);
         final LastChannelSnapshot startupSnapshot = loadLastChannelSnapshot(preferences);
         // Cold start uses Java constants only. Opening/parsing the bundled M3U and
@@ -3908,6 +3912,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         }
         if (full || "channels".equals(view)) {
             settings.put("autoUpdateChannelList", autoUpdateChannelList)
+                    .put("mergeSameChannelLines", mergeSameChannelLines)
                     .put("epgUrl", epgUrl)
                     .put("epgEnabled", epgEnabled)
                     .put("epgShowLogos",epgShowLogos).put("epgDatePicker",epgDatePicker)
@@ -6179,6 +6184,18 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
             getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
                     .putBoolean(AUTO_UPDATE_CHANNEL_LIST, autoUpdateChannelList).apply();
             AppLog.i(TAG, "Automatic channel list update=" + autoUpdateChannelList);
+        }
+        if (request.has("mergeSameChannelLines")) {
+            final boolean requested = request.optBoolean("mergeSameChannelLines", false);
+            if (requested != mergeSameChannelLines) {
+                mergeSameChannelLines = requested;
+                getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                        .putBoolean(MERGE_SAME_CHANNEL_LINES, mergeSameChannelLines).apply();
+                final PlaylistManager manager = playlistManager;
+                if (manager != null) manager.setMergeSameChannelLines(mergeSameChannelLines);
+                AppLog.i(TAG, "Merge same-channel lines=" + mergeSameChannelLines);
+                runOnUiThread(() -> loadCompleteCatalogInBackground(false));
+            }
         }
         if (request.has("liveDelayMode")) {
             String rawMode = request.optString("liveDelayMode", LIVE_DELAY_STABLE);

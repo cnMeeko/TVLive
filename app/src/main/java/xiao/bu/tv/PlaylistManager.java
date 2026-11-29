@@ -56,6 +56,7 @@ final class PlaylistManager {
     private static final String MOBILE_MERGED_FILE = "mobile-merged-playlist.m3u";
     private static final String IMPORT_DIRECTORY = "imported-playlists";
     private static final String BUILT_IN_PLAYLIST = "builtin_channels.txt";
+    private static final String MERGED_GROUP_TITLE = "我的频道";
     private static final int MAX_SOURCES = 20;
     private static final int PLAYLIST_READ_TIMEOUT_MS = 25000;
     private static final int MOBILE_READ_BUDGET_MS = 6000;
@@ -78,11 +79,32 @@ final class PlaylistManager {
     private ChannelCatalog.Group[] managementGroups = new ChannelCatalog.Group[0];
     private volatile ChannelCatalog.Group[] builtInGroups;
     private volatile ChannelCatalog.Group[] catalogMemoryCache;
+    // When enabled, a channel defined by an imported source joins the built-in
+    // "我的频道" row of the same name as one more line instead of showing up as a
+    // separate row in its own group.
+    private static volatile boolean mergeSameChannelLines;
 
     PlaylistManager(Context context) {
         this.context = context.getApplicationContext();
         preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         catalogStore = new ChannelCatalogStore(this.context);
+    }
+
+    /**
+     * Applies the "merge same-channel lines" preference and drops the cached
+     * catalog so the next load rebuilds the grouping from the built-in list plus
+     * the cached source playlists.
+     */
+    void setMergeSameChannelLines(boolean enabled) {
+        if (mergeSameChannelLines == enabled) {
+            return;
+        }
+        mergeSameChannelLines = enabled;
+        catalogMemoryCache = null;
+        availableGroups = new ChannelCatalog.Group[0];
+        visibleGroups = new ChannelCatalog.Group[0];
+        managementGroups = new ChannelCatalog.Group[0];
+        catalogStore.clearSnapshot();
     }
 
     String getRecommendedUrl() {
@@ -1484,7 +1506,77 @@ final class PlaylistManager {
                     channels.toArray(new Channel[channels.size()]),
                     owner.playlistSourceId, owner.playlistSourceName);
         }
-        return result;
+        return mergeSameChannelLines ? foldLinesIntoBuiltIn(result) : result;
+    }
+
+    /**
+     * Moves the lines of imported channels whose name matches a built-in channel
+     * onto that built-in row, so one channel can fall back through several lines
+     * (built-in first, then the imported ones). Imported rows that contributed
+     * lines are removed from their own group; groups left empty are dropped.
+     */
+    private static ChannelCatalog.Group[] foldLinesIntoBuiltIn(
+            ChannelCatalog.Group[] groups) {
+        int builtInIndex = -1;
+        for (int index = 0; index < groups.length; index++) {
+            ChannelCatalog.Group group = groups[index];
+            if (group.playlistSourceId.length() == 0) {
+                builtInIndex = index;
+                if (MERGED_GROUP_TITLE.equals(group.title)) {
+                    break;
+                }
+            }
+        }
+        if (builtInIndex < 0) {
+            return groups;
+        }
+        Channel[] builtIn = groups[builtInIndex].channels.clone();
+        Map<String, Integer> byName = new HashMap<String, Integer>();
+        for (int index = 0; index < builtIn.length; index++) {
+            String key = canonicalChannelName(builtIn[index].name);
+            if (key.length() > 0 && !byName.containsKey(key)) {
+                byName.put(key, index);
+            }
+        }
+        List<ChannelCatalog.Group> kept = new ArrayList<ChannelCatalog.Group>(groups.length);
+        int builtInPosition = -1;
+        for (int index = 0; index < groups.length; index++) {
+            ChannelCatalog.Group group = groups[index];
+            if (index == builtInIndex) {
+                builtInPosition = kept.size();
+                kept.add(group);
+                continue;
+            }
+            List<Channel> own = new ArrayList<Channel>(group.channels.length);
+            for (Channel channel : group.channels) {
+                Integer target = byName.get(canonicalChannelName(channel.name));
+                if (target == null) {
+                    own.add(channel);
+                    continue;
+                }
+                Channel host = builtIn[target.intValue()];
+                for (String url : channel.urls) {
+                    host = host.withAdditionalUrl(url);
+                }
+                if (host.logoUrl.length() == 0 && channel.logoUrl.length() > 0) {
+                    host = host.withLogo(channel.logoUrl);
+                }
+                host = host.withSubtitles(channel.subtitleUrlsText())
+                        .withRadio(host.radio || channel.radio)
+                        .withCatchups(channel.catchupText());
+                builtIn[target.intValue()] = host;
+            }
+            if (own.size() > 0) {
+                kept.add(new ChannelCatalog.Group(group.title, group.source,
+                        own.toArray(new Channel[own.size()]),
+                        group.playlistSourceId, group.playlistSourceName));
+            }
+        }
+        ChannelCatalog.Group builtInGroup = kept.get(builtInPosition);
+        kept.set(builtInPosition, new ChannelCatalog.Group(builtInGroup.title,
+                builtInGroup.source, builtIn,
+                builtInGroup.playlistSourceId, builtInGroup.playlistSourceName));
+        return kept.toArray(new ChannelCatalog.Group[kept.size()]);
     }
 
     private ChannelCatalog.Group[] unchangedCatalog(String fingerprint) {
@@ -1526,6 +1618,7 @@ final class PlaylistManager {
         }
         updateDigest(digest, "ntv-catalog-v2-source-groups");
         updateDigest(digest, mode);
+        updateDigest(digest, mergeSameChannelLines ? "merge-lines:on" : "merge-lines:off");
         for (Source source : sources) {
             updateDigest(digest, source.id);
             updateDigest(digest, source.name);

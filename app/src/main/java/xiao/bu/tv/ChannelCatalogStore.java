@@ -160,6 +160,25 @@ final class ChannelCatalogStore extends SQLiteOpenHelper {
         }
     }
 
+    /** Drops the stored snapshot so the next load rebuilds it from the sources. */
+    void clearSnapshot() {
+        try {
+            SQLiteDatabase database = getWritableDatabase();
+            database.beginTransaction();
+            try {
+                database.delete("catalog_urls", null, null);
+                database.delete("catalog_channels", null, null);
+                database.delete("catalog_groups", null, null);
+                database.delete("catalog_meta", null, null);
+                database.setTransactionSuccessful();
+            } finally {
+                database.endTransaction();
+            }
+        } catch (SQLiteException error) {
+            AppLog.w(TAG, "Unable to clear channel catalog", error);
+        }
+    }
+
     boolean hasFingerprint(String fingerprint) {
         return fingerprint != null && fingerprint.length() > 0
                 && fingerprint.equals(metadataValue("fingerprint"));

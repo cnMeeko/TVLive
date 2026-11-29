@@ -75,6 +75,18 @@
       <section>
         <div class="switch-row">
           <div class="switch-copy">
+            <b>合并同频道线路</b>
+            <div class="hint">开启后自定义频道与内置频道同名时并入同一条，多线路依次切换；关闭则各自单列。</div>
+          </div>
+          <input
+            id="mergeSameChannelLines"
+            aria-label="合并同频道线路"
+            type="checkbox"
+            onchange="saveMergeSameChannelLines()"
+          />
+        </div>
+        <div class="switch-row">
+          <div class="switch-copy">
             <b>自动更新频道列表</b>
             <div class="hint">冷启动后台刷新，失败保留原列表。</div>
           </div>
