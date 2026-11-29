@@ -45,14 +45,17 @@ jobs:
         run: |
           set -e
           sudo apt-get update -qq
-          sudo apt-get install -y -qq protobuf-compiler cmake
+          sudo apt-get install -y -qq protobuf-compiler cmake ninja-build
+          protoc --version
           cargo install cargo-ndk --locked
+          cargo ndk --version
 
       - name: Clone EasyTier v2.7.1
         run: |
           set -e
           git clone --depth 1 --branch v2.7.1 https://github.com/EasyTier/EasyTier /tmp/et
           ls /tmp/et/easytier-contrib
+          sed -n '1,40p' /tmp/et/easytier-contrib/easytier-android-jni/Cargo.toml
 
       - name: Build easytier-ffi + android-jni (arm64 + armv7)
         run: |
@@ -62,16 +65,18 @@ jobs:
             ( cd /tmp/et/easytier-contrib/easytier-ffi && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
             ( cd /tmp/et/easytier-contrib/easytier-android-jni && cargo ndk -t arm64-v8a -t armeabi-v7a build --release )
           } > /tmp/build.log 2>&1 || rc=$?
-          tail -n 60 /tmp/build.log || true
+          echo "$rc" > /tmp/build.rc
+          echo "log size: $(wc -c < /tmp/build.log) bytes"
+          tail -n 60 /tmp/build.log
           if [ "$rc" != "0" ]; then
-            url=$(curl -sS --max-time 30 -F "content=@/tmp/build.log" https://dpaste.org/api/ | tr -d '"' || echo none)
-            echo "::error::kernel build failed rc=$rc log=$url"
+            url=$(curl -sS --max-time 30 --data-urlencode "content@/tmp/build.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+            headmsg=$(grep -n -m 6 -i "error\|failed\|cannot find\|not found" /tmp/build.log | tr '\n' ' ' | cut -c1-900)
+            echo "::error::kernel build failed rc=$rc log=$url msgs=$headmsg"
             exit "$rc"
           fi
           ls -l /tmp/et/target/aarch64-linux-android/release/*.so /tmp/et/target/armv7-linux-androideabi/release/*.so
 
       - name: Collect libs and commit
-        if: success()
         run: |
           set -eo pipefail
           mkdir -p app/src/easytierLibs/arm64-v8a app/src/easytierLibs/armeabi-v7a
@@ -83,9 +88,17 @@ jobs:
           du -sh app/src/easytierLibs
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f -A app/src/easytierLibs
-          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)"
-          git push
+          git add -A app/src/easytierLibs
+          git commit -m "kernel: add EasyTier 2.7.1 android JNI libs (arm64-v8a, armeabi-v7a)" || echo "nothing to commit"
+          git push || echo "::warning::push failed, libs only in artifact"
+
+      - name: Trigger APK build when libs landed
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git log --oneline -1
+          echo "note: GITHUB_TOKEN pushes do not trigger other workflows; main APK build will be triggered separately"
 
       - uses: actions/upload-artifact@v4
         if: always()
