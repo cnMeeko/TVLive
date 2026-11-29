@@ -1,0 +1,29 @@
+name: apply merge-order fix (one-off)
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/apply-merge-fix.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Replace PlaylistManager with order/hidden aware merge
+        run: |
+          set -e
+          curl -fsSL https://aka.doubaocdn.com/s/Bu4YUdnsC5 -o app/src/main/java/xiao/bu/tv/PlaylistManager.java
+          echo "e2f1825e8a045127752e87469ce8b0518c88bb04cf28bf4d8590624b979bd829  app/src/main/java/xiao/bu/tv/PlaylistManager.java" | sha256sum -c -
+          grep -n 'mergeCustomSourceLines' app/src/main/java/xiao/bu/tv/PlaylistManager.java | head -3
+          printf '1.8.6\n' > ci/versionname.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "fix: merged channel group keeps built-in order and drops disabled channels/groups (1.8.6)"
+          git push
