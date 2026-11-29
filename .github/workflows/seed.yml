@@ -21,23 +21,22 @@ jobs:
           exec > >(tee -a /tmp/seed-trace.log) 2>&1
           trap 'sync' EXIT
           set -x
-          echo "PWD=$PWD"; ls -la .github; ls -la .github/tvlive
           find . -mindepth 1 -maxdepth 1 ! -name .git ! -name .github -exec rm -rf {} +
-          ls -la .github; ls -la .github/tvlive
           curl -fsSL --retry 3 -o /tmp/src.zip https://github.com/buhanzhe/NativeWasmTv/archive/refs/heads/master.zip
           ls -l /tmp/src.zip
           unzip -q /tmp/src.zip -d /tmp/src
-          ls /tmp/src
           cp -a /tmp/src/NativeWasmTv-master/. .
           echo "files=$(find . -type f | wc -l)"
-          sha256sum .github/tvlive/tvlive-183.patch.gz.b64
-          head -c 32 .github/tvlive/tvlive-183.patch.gz.b64; echo
-          python3 -c "import base64,gzip;b=open('.github/tvlive/tvlive-183.patch.gz.b64','rb').read();print('text_len',len(b),'cr',(13 in b));raw=base64.b64decode(b);print('gz_len',len(raw),'magic',raw[:3].hex());d=gzip.decompress(raw);open('/tmp/tvlive.patch','wb').write(d);print('patch_len',len(d))"
-          sha256sum /tmp/tvlive.patch
+          curl -fsSL --retry 3 -o /tmp/tvlive.patch "https://aka.doubaocdn.com/s/hWRCEruP0N"
+          wc -c /tmp/tvlive.patch
+          ACT=$(sha256sum /tmp/tvlive.patch | cut -d' ' -f1)
+          echo "patch_sha=$ACT"
+          [ "$ACT" = "cd5cadb74df40981de7c6be102021e995a07b4b849d5f308cc6f0c4132db2a96" ]
           git apply --whitespace=nowarn -v /tmp/tvlive.patch
           grep -c 'group-title="我的频道"' app/src/main/assets/builtin_channels.txt
           grep -c 'com.cnmeeko.tvlive' app/build.gradle
           grep -c 'hideManagementPanel' app/src/main/java/xiao/bu/tv/MainActivity.java
+          rm -f .github/tvlive/tvlive-183.patch.gz.b64 debug-seed.log
           git config user.name cnMeeko
           git config user.email cnMeeko@users.noreply.github.com
           git add -A -f -- . ':!.github/workflows'
