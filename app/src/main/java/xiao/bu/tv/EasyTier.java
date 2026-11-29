@@ -90,6 +90,7 @@ final class EasyTier {
         JSONObject json = new JSONObject();
         try {
             EasyTierConfig config = EasyTierConfig.load(context);
+            json.put("available", BuildConfig.HAS_EASYTIER);
             json.put("supported", kernelLoaded() && systemSupported());
             json.put("kernel", kernelLoaded());
             json.put("sdkInt", Build.VERSION.SDK_INT);

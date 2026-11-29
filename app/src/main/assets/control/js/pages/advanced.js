@@ -346,6 +346,8 @@ function toggleEasyTierSecret() {
 
 function applyEasyTier(data) {
   if (!data) return;
+  var section = document.getElementById("etSection");
+  if (section) section.style.display = (data.available === false) ? "none" : "";
   etForm = data.config || etForm;
   renderEasyTierForm();
   setEasyTierStatusText(describeEasyTier(data));
