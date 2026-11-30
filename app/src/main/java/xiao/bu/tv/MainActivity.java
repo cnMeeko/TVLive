@@ -1467,6 +1467,19 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
     }
 
     @Override
+    private boolean autoEasyTierTried;
+
+    private void maybeAutoConnectEasyTier() {
+        if (autoEasyTierTried) return;
+        autoEasyTierTried = true;
+        if (!BuildConfig.HAS_EASYTIER) return;
+        try {
+            EasyTier.autoConnect(this);
+        } catch (Throwable error) {
+            EasyTier.log("自动连接异常: " + error);
+        }
+    }
+
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedWebResources.install(this);
@@ -1492,6 +1505,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         applySystemUiVisibility();
         setContentView(R.layout.activity_main);
+        maybeAutoConnectEasyTier();
 
         root = findViewById(R.id.root);
         playbackGestureTouchSlop = ViewConfiguration.get(this).getScaledTouchSlop();

@@ -2,6 +2,7 @@ package xiao.bu.tv;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.VpnService;
 import android.os.Build;
 import android.util.Log;
 
@@ -152,6 +153,38 @@ final class EasyTier {
         } catch (Throwable error) {
             setState(STATE_ERROR, "无法发起连接: " + error);
             log("启动授权页失败: " + error);
+        }
+    }
+
+    /** Reconnects automatically when the app starts, if a network is configured. */
+    static void autoConnect(Context context) {
+        if (unsupportedReason().length() > 0) return;
+        if (STATE_RUNNING.equals(state) || STATE_CONNECTING.equals(state)) return;
+        Context app = context.getApplicationContext();
+        EasyTierConfig config = EasyTierConfig.load(app);
+        if (!config.autoConnect) {
+            log("自动连接已关闭，跳过");
+            return;
+        }
+        if (config.networkName == null || config.networkName.trim().length() == 0) {
+            log("未配置网络名称，跳过自动连接");
+            return;
+        }
+        log("软件启动，自动连接 EasyTier");
+        setState(STATE_CONNECTING, "正在自动连接…");
+        try {
+            if (VpnService.prepare(app) == null) {
+                app.startService(new Intent(app, EasyTierService.class));
+                log("已自动启动 EasyTierService");
+            } else {
+                Intent prep = new Intent(app, EasyTierPrepActivity.class);
+                prep.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                app.startActivity(prep);
+                log("尚未授权 VPN，弹出系统授权页");
+            }
+        } catch (Throwable error) {
+            setState(STATE_ERROR, "自动连接失败: " + error);
+            log("自动连接启动异常: " + error);
         }
     }
 
