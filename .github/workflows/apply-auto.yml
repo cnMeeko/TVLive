@@ -21,16 +21,16 @@ jobs:
         run: |
           exec > >(tee /tmp/apply.log) 2>&1
           set -u
-          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/p.tgz "https://aka.doubaocdn.com/s/vCOpDW3vFO" || echo 000)
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/p.tgz "https://aka.doubaocdn.com/s/mW7fY9ww0n" || echo 000)
           echo "http=$code size=$(stat -c%s /tmp/p.tgz 2>/dev/null || echo 0)"
           [ "$code" = "200" ] || { echo "::error::download failed"; exit 1; }
           actual=$(sha256sum /tmp/p.tgz | cut -d' ' -f1)
-          [ "$actual" = "706290d8729d84f7e89a848d30ed3261979cf8966f3a13611106f5489406cd5b" ] || { echo "::error::sha $actual"; exit 1; }
+          [ "$actual" = "730e6828a861fd98df9b042c3b70567e33522a95021d4e4c0b881d4c7c23e290" ] || { echo "::error::sha $actual"; exit 1; }
           tar xzf /tmp/p.tgz -C .
           git config user.name "cnMeeko"
           git config user.email "cmd086@126.com"
           git add -A
-          git commit -m "feat(easytier): 软件启动自动连接" || echo nothing
+          git commit -m "fix(easytier): 修正自动连接方法位置（@Override 错位）" || echo nothing
           git push origin HEAD:main || { echo "::error::push failed"; exit 1; }
 
       - name: Report failure
