@@ -1,0 +1,42 @@
+name: Apply EasyTier save-restart flow
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - '.github/workflows/apply-restart.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Apply patch
+        run: |
+          exec > >(tee /tmp/apply.log) 2>&1
+          set -u
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/p.tgz "https://aka.doubaocdn.com/s/gVgAn6ZV3u" || echo 000)
+          echo "http=$code size=$(stat -c%s /tmp/p.tgz 2>/dev/null || echo 0)"
+          [ "$code" = "200" ] || { echo "::error::download failed"; exit 1; }
+          actual=$(sha256sum /tmp/p.tgz | cut -d' ' -f1)
+          [ "$actual" = "e41d49c60d4650d728e7511d1d9436b8037ee7c657d9f2dc47d67ed6cb38cde3" ] || { echo "::error::sha $actual"; exit 1; }
+          tar xzf /tmp/p.tgz -C .
+          grep -c "重启 EasyTier" app/src/main/java/xiao/bu/tv/MainActivity.java
+          grep -c "保证干净启动" app/src/main/java/xiao/bu/tv/EasyTierService.java
+          git config user.name "cnMeeko"
+          git config user.email "cmd086@126.com"
+          git add -A
+          git commit -m "feat(easytier): 保存后断开并重连，保证新配置生效" || echo nothing
+          git push origin HEAD:main || { echo "::error::push failed"; exit 1; }
+
+      - name: Report failure
+        if: failure()
+        run: |
+          url=$(curl -sS --max-time 25 --data-urlencode "content@/tmp/apply.log" https://dpaste.org/api/ | tr -d '"' || echo none)
+          echo "::error::apply failed, log: $url"
