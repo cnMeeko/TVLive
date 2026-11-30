@@ -310,7 +310,9 @@ function renderEasyTierForm() {
   var prefix = document.getElementById("etPrefix");
   var name = document.getElementById("etNetworkName");
   var secret = document.getElementById("etNetworkSecret");
+  var lan = document.getElementById("etLanCidr");
   if (ip && document.activeElement !== ip) ip.value = etForm.ipv4 || "";
+  if (lan && document.activeElement !== lan) lan.value = etForm.lanCidr || "";
   if (prefix && document.activeElement !== prefix) prefix.value = etForm.prefix || 24;
   if (name) name.value = etForm.networkName || "";
   if (secret) secret.value = etForm.networkSecret || "";
@@ -325,6 +327,37 @@ function updateEasyTierIpv4() {
   etForm.prefix = prefix ? (parseInt(prefix.value, 10) || 24) : 24;
   setEasyTierStatusText((etForm.ipv4 ? "自定义地址 " + etForm.ipv4 : "自动分配（DHCP）")
     + " · 保存后自动连接");
+}
+
+function updateEasyTierLanCidr() {
+  if (!etForm) etForm = {};
+  var lan = document.getElementById("etLanCidr");
+  etForm.lanCidr = normalizeEasyTierCidr(lan ? lan.value : "");
+}
+
+function normalizeEasyTierCidr(raw) {
+  var value = (raw || "").trim();
+  if (!value) return "";
+  var prefix = 24;
+  var slash = value.indexOf("/");
+  if (slash > 0) {
+    prefix = parseInt(value.substring(slash + 1), 10);
+    value = value.substring(0, slash).trim();
+    if (isNaN(prefix) || prefix < 1 || prefix > 32) return null;
+  }
+  var parts = value.split(".");
+  if (parts.length !== 4) return null;
+  var octets = [];
+  for (var i = 0; i < 4; i++) {
+    var n = parseInt(parts[i], 10);
+    if (isNaN(n) || n < 0 || n > 255) return null;
+    octets.push(n);
+  }
+  var address = ((octets[0] << 24) | (octets[1] << 16) | (octets[2] << 8) | octets[3]) >>> 0;
+  var mask = prefix === 32 ? 0xFFFFFFFF : (0xFFFFFFFF << (32 - prefix)) >>> 0;
+  var network = (address & mask) >>> 0;
+  return [(network >>> 24) & 255, (network >>> 16) & 255, (network >>> 8) & 255, network & 255].join(".")
+    + "/" + prefix;
 }
 
 function readEasyTierNodes() {
@@ -409,13 +442,20 @@ function saveEasyTier() {
   var prefix = document.getElementById("etPrefix");
   var name = document.getElementById("etNetworkName");
   var secret = document.getElementById("etNetworkSecret");
+  var lan = document.getElementById("etLanCidr");
   var ipValue = ip ? ip.value.trim() : "";
+  var lanValue = normalizeEasyTierCidr(lan ? lan.value : "");
+  if (lanValue === null) {
+    toast("本机网段格式不对，应像 192.168.2.0/24 这样；不需要代理就留空", true);
+    return;
+  }
   var payload = {
     action: "save",
     ipv4: ipValue,
     prefix: prefix ? (parseInt(prefix.value, 10) || 24) : 24,
     networkName: name ? name.value.trim() : "",
     networkSecret: secret ? secret.value : "",
+    lanCidr: lanValue,
     nodes: readEasyTierNodes()
   };
   if (ipValue && ipValue.indexOf(".") < 0) {

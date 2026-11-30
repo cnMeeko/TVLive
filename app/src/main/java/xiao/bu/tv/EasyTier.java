@@ -239,11 +239,16 @@ final class EasyTier {
                 info.running = node.optBoolean("running", true);
                 info.error = node.optString("error_msg", node.optString("errorMsg", ""));
                 info.virtualIp = readVirtualIp(node);
+                int selfPeerId = readPeerId(node);
                 JSONArray routes = node.optJSONArray("routes");
                 if (routes != null) {
                     for (int i = 0; i < routes.length(); i++) {
                         JSONObject route = routes.optJSONObject(i);
                         if (route == null) continue;
+                        // 本机自己的子网代理不需要写进本机 TUN 路由，否则本机访问
+                        // 自己局域网（如 192.168.2.x）会被塞回隧道。
+                        int peerId = route.optInt("peer_id", route.optInt("peerId", -1));
+                        if (selfPeerId >= 0 && peerId == selfPeerId) continue;
                         JSONArray cidrs = route.optJSONArray("proxy_cidrs");
                         if (cidrs == null) cidrs = route.optJSONArray("proxyCidrs");
                         if (cidrs == null) continue;
@@ -264,6 +269,13 @@ final class EasyTier {
             return candidate.has("my_node_info") || candidate.has("myNodeInfo")
                     || candidate.has("running") || candidate.has("error_msg")
                     || candidate.has("errorMsg") || candidate.has("routes");
+        }
+
+        private static int readPeerId(JSONObject node) {
+            JSONObject my = node.optJSONObject("my_node_info");
+            if (my == null) my = node.optJSONObject("myNodeInfo");
+            if (my == null) return -1;
+            return my.optInt("peer_id", my.optInt("peerId", -1));
         }
 
         private static String readVirtualIp(JSONObject node) {

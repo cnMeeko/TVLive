@@ -21,6 +21,8 @@ final class EasyTierConfig {
     String networkName = "";
     String networkSecret = "";
     final List<String> nodes = new ArrayList<String>();
+    /** 本机所在局域网网段（子网代理），如 192.168.2.0/24；留空则不代理。 */
+    String lanCidr = "";
     boolean autoConnect = true;
 
     static EasyTierConfig load(Context context) {
@@ -32,6 +34,7 @@ final class EasyTierConfig {
         config.networkName = prefs.getString("network_name", "");
         config.networkSecret = prefs.getString("network_secret", "");
         config.autoConnect = prefs.getBoolean("auto_connect", true);
+        config.lanCidr = normalizeCidr(prefs.getString("lan_cidr", ""));
         String raw = prefs.getString("nodes", "");
         if (raw != null && raw.length() > 0) {
             try {
@@ -57,6 +60,7 @@ final class EasyTierConfig {
                 .putString("network_name", networkName)
                 .putString("network_secret", networkSecret)
                 .putBoolean("auto_connect", autoConnect)
+                .putString("lan_cidr", lanCidr)
                 .putString("nodes", array.toString())
                 .apply();
     }
@@ -89,6 +93,7 @@ final class EasyTierConfig {
                 }
             }
         }
+        if (json.has("lanCidr")) lanCidr = normalizeCidr(json.optString("lanCidr", lanCidr));
         if (json.has("autoConnect")) autoConnect = json.optBoolean("autoConnect", autoConnect);
     }
 
@@ -104,6 +109,7 @@ final class EasyTierConfig {
             JSONArray array = new JSONArray();
             for (String node : nodes) array.put(node);
             json.put("nodes", array);
+            json.put("lanCidr", lanCidr);
             json.put("autoConnect", autoConnect);
         } catch (Exception ignored) {
         }
@@ -131,6 +137,9 @@ final class EasyTierConfig {
             String uri = node.indexOf("://") >= 0 ? node : "udp://" + node;
             builder.append("\n[[peer]]\nuri = \"").append(escape(uri)).append("\"\n");
         }
+        if (lanCidr.length() > 0) {
+            builder.append("\n[[proxy_network]]\ncidr = \"").append(escape(lanCidr)).append("\"\n");
+        }
         builder.append("\n[flags]\nenable_encryption = true\n");
         return builder.toString();
     }
@@ -139,6 +148,44 @@ final class EasyTierConfig {
     String staticAddress() {
         if (ipv4 == null || ipv4.trim().length() == 0) return "";
         return ipv4.trim() + "/" + (prefix < 1 || prefix > 32 ? 24 : prefix);
+    }
+
+    /**
+     * Accepts "192.168.2.0/24", "192.168.2.100/24" or "192.168.2.0"; always returns the
+     * network base address with a prefix ("192.168.2.0/24"), or "" when it cannot be parsed.
+     */
+    static String normalizeCidr(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.length() == 0) return "";
+        int prefix = 24;
+        int slash = value.indexOf('/');
+        if (slash > 0) {
+            try {
+                prefix = Integer.parseInt(value.substring(slash + 1).trim());
+            } catch (NumberFormatException invalid) {
+                return "";
+            }
+            value = value.substring(0, slash).trim();
+            if (prefix < 1 || prefix > 32) return "";
+        }
+        String[] parts = value.split("\\.");
+        if (parts.length != 4) return "";
+        int[] octets = new int[4];
+        for (int i = 0; i < 4; i++) {
+            try {
+                octets[i] = Integer.parseInt(parts[i].trim());
+            } catch (NumberFormatException invalid) {
+                return "";
+            }
+            if (octets[i] < 0 || octets[i] > 255) return "";
+        }
+        long address = ((long) octets[0] << 24) | ((long) octets[1] << 16)
+                | ((long) octets[2] << 8) | octets[3];
+        long mask = prefix == 0 ? 0L : (0xFFFFFFFFL << (32 - prefix));
+        long network = address & mask;
+        return String.format(Locale.US, "%d.%d.%d.%d/%d",
+                (network >>> 24) & 0xFFL, (network >>> 16) & 0xFFL,
+                (network >>> 8) & 0xFFL, network & 0xFFL, prefix);
     }
 
     static String normalizeNode(String raw) {
