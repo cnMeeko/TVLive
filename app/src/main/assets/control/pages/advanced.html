@@ -66,12 +66,12 @@
       <section id="etSection">
         <h2>EasyTier 组网</h2>
         <p class="hint" id="etStatus">读取中…</p>
-        <div class="et-field et-ip-row">
-          <label for="etIpv4" style="display:block;margin-bottom:6px;">虚拟 IPv4 地址</label>
-          <div style="display:flex;gap:6px;align-items:center;">
+        <div class="et-field">
+          <label for="etIpv4">虚拟 IPv4 地址</label>
+          <div class="et-ip-input-row">
             <input id="etIpv4" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="留空 = 自动分配（DHCP）" oninput="updateEasyTierIpv4()" />
             <span class="et-slash">/</span>
-            <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" oninput="updateEasyTierIpv4()" style="width:80px;flex:0 0 80px;" />
+            <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" oninput="updateEasyTierIpv4()" />
           </div>
           <div class="hint">留空由 EasyTier 服务器自动分配（DHCP）；填写则为自定义地址，例如 10.144.144.10</div>
         </div>
@@ -189,10 +189,11 @@
       <style>
         .et-field { margin: 10px 0; }
         .et-field label { display: block; margin-bottom: 6px; }
-        .et-field input[type=text], .et-field input[type=password], .et-field input[type=number] { width: 100%; }
-        .et-ip-row { display: flex; align-items: center; gap: 6px; }
-        .et-ip-row input[type=text] { flex: 1 1 auto; }
-        .et-ip-row input[type=number] { width: 64px; flex: 0 0 auto; }
+        .et-field input[type=text], .et-field input[type=password], .et-field input[type=number] { width: 100%; box-sizing: border-box; min-width: 0; }
+        /* 虚拟 IPv4 单独占一行：标签、输入框、说明各占一行，输入框占满整行 */
+        .et-ip-input-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .et-ip-input-row input[type=text] { flex: 1 1 auto; min-width: 0; }
+        .et-ip-input-row input[type=number] { flex: 0 0 72px; width: 72px; }
         .et-slash { opacity: .7; }
         .et-secret-row { display: flex; gap: 6px; }
         .et-secret-row input { flex: 1 1 auto; }
