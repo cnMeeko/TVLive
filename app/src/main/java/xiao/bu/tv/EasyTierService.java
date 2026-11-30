@@ -53,6 +53,11 @@ public class EasyTierService extends VpnService {
                 + " mode=" + (manual.length() > 0 ? "手动 " + manual : "DHCP → 失败后自动 " + autoAddress));
         EasyTier.log("子网代理: " + (config.lanCidr == null || config.lanCidr.length() == 0
                 ? "未启用（本机网段为空）" : config.lanCidr));
+        // 保证干净启动：若上一次的实例还没清掉，先删掉再按新配置拉起。
+        try {
+            EasyTierJNI.deleteNetworkInstance(EasyTier.INSTANCE);
+        } catch (Throwable ignored) {
+        }
         int result;
         try {
             result = EasyTierJNI.runNetworkInstance(toml);

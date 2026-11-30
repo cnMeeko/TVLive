@@ -3195,9 +3195,17 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
                 config.applyJson(request);
                 config.save(this);
                 final android.content.Context appContext = getApplicationContext();
+                // 保存后必须彻底断开（停服务 + 删内核实例）再重连，否则旧实例会继续跑旧配置。
+                EasyTier.log("配置已保存，重启 EasyTier（断开后重连）");
+                EasyTier.disconnect(appContext);
                 runOnUiThread(new Runnable() {
                     @Override public void run() {
-                        EasyTier.connect(appContext);
+                        new android.os.Handler(android.os.Looper.getMainLooper())
+                                .postDelayed(new Runnable() {
+                            @Override public void run() {
+                                EasyTier.connect(appContext);
+                            }
+                        }, 1200L);
                     }
                 });
             }
