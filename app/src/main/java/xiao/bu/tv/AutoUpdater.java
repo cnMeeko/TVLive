@@ -38,6 +38,10 @@ final class AutoUpdater {
             + (BuildConfig.HAS_EASYTIER ? "version-et.json" : "version.json");
     private static final String LITE_VERSION_URL = MANIFEST_BASE
             + (BuildConfig.HAS_EASYTIER ? "version-lite-et.json" : "version-lite.json");
+    private static final String APK32_ASSET = BuildConfig.HAS_EASYTIER
+            ? "nTv-et.apk" : "nTv.apk";
+    private static final String APK64_ASSET = BuildConfig.HAS_EASYTIER
+            ? "nTv64-et.apk" : "nTv64.apk";
     private static final int CONNECT_TIMEOUT_MS = 15000;
     private static final int READ_TIMEOUT_MS = 30000;
     private static final int MAX_MANIFEST_BYTES = 64 * 1024;
@@ -316,7 +320,7 @@ final class AutoUpdater {
                         ? Build.SUPPORTED_64_BIT_ABIS : null);
         String urlField = architectureUpgrade ? "apk64Url" : BuildConfig.UPDATE_APK_URL_FIELD;
         String shaField = architectureUpgrade ? "sha25664" : BuildConfig.UPDATE_SHA256_FIELD;
-        String apkAsset = architectureUpgrade ? "nTv64.apk" : BuildConfig.UPDATE_APK_ASSET;
+        String apkAsset = architectureUpgrade ? APK64_ASSET : APK32_ASSET;
         String apkUrl = object.optString(urlField, "").trim();
         String sha256 = object.optString(shaField, "")
                 .trim().toLowerCase(Locale.US);
