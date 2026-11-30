@@ -93,18 +93,109 @@ final class ApkTransferInstaller {
                 info.versionName == null ? "" : info.versionName, info.versionCode);
     }
 
-    static void launchInstaller(Activity activity, File apk) throws IOException {
-        Uri uri = ApkFileProvider.uriForFile(activity, apk);
+    private static final String APK_MIME = "application/vnd.android.package-archive";
+
+    /**
+     * Tries every install route we know about. Returns null when a system installer
+     * was launched, otherwise the path of an exported APK for manual installation.
+     */
+    static String launchInstaller(Activity activity, File apk) throws IOException {
+        android.content.pm.PackageManager pm = activity.getPackageManager();
+        Uri contentUri = ApkFileProvider.uriForFile(activity, apk);
+        java.util.List<Intent> candidates = new java.util.ArrayList<Intent>();
+
         if (Build.VERSION.SDK_INT < 24) {
             // Several 4.x OEM installers register only file://, even for
             // ACTION_INSTALL_PACKAGE. Give them a dedicated readable copy;
             // never make the private received APK or other app files public.
-            uri = Uri.fromFile(legacyInstallerFile(activity, apk));
+            Uri legacyUri = Uri.fromFile(legacyInstallerFile(activity, apk));
+            candidates.add(new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                    .setDataAndType(legacyUri, APK_MIME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            candidates.add(new Intent(Intent.ACTION_VIEW)
+                    .setDataAndType(legacyUri, APK_MIME)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         }
-        Intent intent = new Intent(Intent.ACTION_INSTALL_PACKAGE)
-                .setDataAndType(uri, "application/vnd.android.package-archive")
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        activity.startActivity(intent);
+
+        candidates.add(new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                .setDataAndType(contentUri, APK_MIME)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        candidates.add(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(contentUri, APK_MIME)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        candidates.add(new Intent(Intent.ACTION_VIEW)
+                .setDataAndType(contentUri, "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+
+        // Some TV boxes hide the standard installer entry: fire its activity directly.
+        android.content.ComponentName[] knownInstallers = {
+                new android.content.ComponentName("com.android.packageinstaller",
+                        "com.android.packageinstaller.PackageInstallerActivity"),
+                new android.content.ComponentName("com.google.android.packageinstaller",
+                        "com.google.android.packageinstaller.PackageInstallerActivity"),
+                new android.content.ComponentName("com.huawei.packageinstaller",
+                        "com.huawei.packageinstaller.PackageInstallerActivity"),
+        };
+        for (android.content.ComponentName name : knownInstallers) {
+            candidates.add(new Intent(Intent.ACTION_INSTALL_PACKAGE)
+                    .setComponent(name)
+                    .setDataAndType(contentUri, APK_MIME)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        }
+
+        for (Intent candidate : candidates) {
+            try {
+                if (pm.resolveActivity(candidate, 0) == null) continue;
+                candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                activity.startActivity(candidate);
+                AppLog.i("ApkInstaller", "安装器已唤起: " + candidate);
+                return null;
+            } catch (Throwable ignored) {
+                // Try the next route.
+            }
+        }
+
+        // Nothing could open an installer: leave a copy the user can pick manually.
+        File exported = exportForManualInstall(activity, apk);
+        return exported == null ? "" : exported.getAbsolutePath();
+    }
+
+    /** Copies the update to a user-writable, file-manager visible directory. */
+    private static File exportForManualInstall(Activity activity, File apk) {
+        File directory = null;
+        if (Build.VERSION.SDK_INT <= 28) {
+            // Android 9 及以下可以直接写公共 Download 目录，文件管理器一定看得到。
+            try {
+                File downloads = android.os.Environment
+                        .getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+                if (downloads != null) directory = new File(downloads, "TVLive");
+            } catch (Throwable ignored) {
+            }
+            if (directory != null && !directory.isDirectory() && !directory.mkdirs()) directory = null;
+        }
+        if (directory == null) {
+            try {
+                File external = activity.getExternalFilesDir(null);
+                if (external != null) directory = new File(external, "update");
+            } catch (Throwable ignored) {
+            }
+        }
+        if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) {
+            directory = new File(activity.getFilesDir(), "update");
+            if (!directory.isDirectory() && !directory.mkdirs()) return null;
+        }
+        File destination = new File(directory, apk.getName());
+        try (FileInputStream input = new FileInputStream(apk);
+                FileOutputStream output = new FileOutputStream(destination)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        } catch (IOException error) {
+            destination.delete();
+            return null;
+        }
+        return destination;
     }
 
     static File legacyInstallerFile(android.content.Context context, File apk) throws IOException {

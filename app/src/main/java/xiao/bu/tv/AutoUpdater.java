@@ -641,7 +641,21 @@ final class AutoUpdater {
 
     private void launchInstaller(File apk) {
         try {
-            ApkTransferInstaller.launchInstaller(activity, apk);
+            String manualPath = ApkTransferInstaller.launchInstaller(activity, apk);
+            if (manualPath != null) {
+                String message = manualPath.length() > 0
+                        ? "这台设备没有可用的系统安装器。更新包已经保存到：\n" + manualPath
+                        + "\n\n请用文件管理器选中该文件安装；如果仍然打不开，可以先装一个安装器"
+                        + "（如“电视应用安装器”），或用 ADB 安装。"
+                        : "这台设备没有可用的系统安装器，请用文件管理器手动安装更新包，或通过 ADB 安装。";
+                if ("ready".equals(liteState)) {
+                    liteState = "ready";
+                    liteMessage = message;
+                    notifyLite();
+                }
+                showManualInstallHint(message);
+                AppLog.w(TAG, "没有系统安装器，改为手动安装: " + manualPath);
+            }
         } catch (Exception error) {
             if ("ready".equals(liteState)) {
                 liteMessage = "无法打开安装器：" + readableMessage(error) + "，可重试安装";
@@ -650,6 +664,22 @@ final class AutoUpdater {
             AppLog.e(TAG, "Unable to launch package installer", error);
             Toast.makeText(activity, R.string.update_install_failed, Toast.LENGTH_LONG).show();
         }
+    }
+
+    private void showManualInstallHint(final String message) {
+        activity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                try {
+                    new android.app.AlertDialog.Builder(activity)
+                            .setTitle("需要手动安装")
+                            .setMessage(message)
+                            .setPositiveButton("知道了", null)
+                            .show();
+                } catch (Throwable ignored) {
+                    Toast.makeText(activity, message, Toast.LENGTH_LONG).show();
+                }
+            }
+        });
     }
 
     private void dismissProgress() {
