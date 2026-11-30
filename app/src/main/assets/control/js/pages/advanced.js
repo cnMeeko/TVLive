@@ -313,6 +313,7 @@ function renderEasyTierForm() {
   var lan = document.getElementById("etLanCidr");
   if (ip && document.activeElement !== ip) ip.value = etForm.ipv4 || "";
   if (lan && document.activeElement !== lan) lan.value = etForm.lanCidr || "";
+  renderEasyTierProxyState();
   if (prefix && document.activeElement !== prefix) prefix.value = etForm.prefix || 24;
   if (name) name.value = etForm.networkName || "";
   if (secret) secret.value = etForm.networkSecret || "";
@@ -329,10 +330,20 @@ function updateEasyTierIpv4() {
     + " · 保存后自动连接");
 }
 
+function renderEasyTierProxyState() {
+  var node = document.getElementById("etProxyState");
+  if (!node) return;
+  var cidr = etForm && etForm.lanCidr ? etForm.lanCidr : "";
+  node.textContent = cidr
+    ? "子网代理已启用：" + cidr + "（组网内其它设备可访问该网段下的设备）"
+    : "子网代理未启用（本机网段留空时不开启该功能）";
+}
+
 function updateEasyTierLanCidr() {
   if (!etForm) etForm = {};
   var lan = document.getElementById("etLanCidr");
   etForm.lanCidr = normalizeEasyTierCidr(lan ? lan.value : "");
+  renderEasyTierProxyState();
 }
 
 function normalizeEasyTierCidr(raw) {

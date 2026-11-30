@@ -49,6 +49,8 @@ public class EasyTierService extends VpnService {
         String manual = config.staticAddress();
         EasyTier.log("配置: network=" + config.networkName + " nodes=" + config.nodes.size()
                 + " mode=" + (manual.length() > 0 ? "手动 " + manual : "DHCP"));
+        EasyTier.log("子网代理: " + (config.lanCidr == null || config.lanCidr.length() == 0
+                ? "未启用（本机网段为空）" : config.lanCidr));
         int result;
         try {
             result = EasyTierJNI.runNetworkInstance(toml);
@@ -64,6 +66,7 @@ public class EasyTierService extends VpnService {
 
         long startedAt = System.currentTimeMillis();
         boolean attached = false;
+        boolean dhcpHinted = false;
         while (!stopped) {
             EasyTier.Info info = queryInfo();
             if (info != null && info.found) {
@@ -95,8 +98,18 @@ public class EasyTierService extends VpnService {
                     break;
                 }
             }
+            if (manual.length() == 0 && elapsed > 30000L && !dhcpHinted) {
+                dhcpHinted = true;
+                EasyTier.log("DHCP 30 秒仍未分配虚拟 IP：该网络可能没有 DHCP 服务。"
+                        + "请把虚拟 IPv4 改成手动地址（如 10.144.144.10，同网内各设备不能重复）");
+                EasyTier.setState(EasyTier.STATE_CONNECTING,
+                        "DHCP 未分配到地址…（如网络没有 DHCP 服务，请改填手动虚拟 IPv4）");
+            }
             if (elapsed > IP_WAIT_LIMIT_MS) {
-                fail("150 秒内没有拿到虚拟 IP，请检查网络名称、网络密码和初始节点");
+                fail(manual.length() == 0
+                        ? "150 秒内 DHCP 没有分配虚拟 IP：该网络可能没有 DHCP 服务，"
+                        + "请改成手动虚拟 IPv4（例如 10.144.144.10，同网内每台设备不能重复）"
+                        : "150 秒内没有拿到虚拟 IP，请检查网络名称、网络密码和初始节点");
                 return;
             }
             if ((elapsed % 5000L) < IP_WAIT_INTERVAL_MS) {

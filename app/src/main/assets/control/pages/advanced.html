@@ -73,12 +73,13 @@
             <span class="et-slash">/</span>
             <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" oninput="updateEasyTierIpv4()" />
           </div>
-          <div class="hint">留空由 EasyTier 服务器自动分配（DHCP）；填写则为自定义地址，例如 10.144.144.10</div>
+          <div class="hint">留空由 EasyTier 服务器自动分配（DHCP）；填写则为自定义地址，例如 10.144.144.10。若所在网络没有 DHCP 服务，留空会一直等不到地址，请改填手动地址（同网内每台设备不能重复）。</div>
         </div>
         <div class="et-field">
           <label for="etLanCidr">本机网段（子网代理）</label>
           <input id="etLanCidr" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="例如 192.168.2.0/24" oninput="updateEasyTierLanCidr()" />
           <div class="hint">填写电视所在局域网的网段，例如电视是 192.168.2.100，就填 192.168.2.0/24；组网内的其它设备即可远程访问该网段下的所有设备。留空则不代理。</div>
+          <div class="hint" id="etProxyState"></div>
         </div>
         <div class="et-field">
           <label for="etNetworkName">网络名称</label>
@@ -216,7 +217,7 @@
     <div id="message" class="message"></div>
     <script src="/js/navigation.js?v=20261030-ui"></script>
     <script src="/js/common.js?v=20261030-ui"></script>
-    <script src="/js/pages/advanced.js?v=et-subnet1"></script>
+    <script src="/js/pages/advanced.js?v=et-subnet2"></script>
   <script src="/js/ui.js?v=20261030-ui"></script>
 </body>
 </html>
