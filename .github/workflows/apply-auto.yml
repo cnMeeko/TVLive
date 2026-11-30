@@ -1,4 +1,4 @@
-name: Apply EasyTier autoconnect
+name: Apply EasyTier OTA fix
 
 on:
   push:
@@ -21,16 +21,17 @@ jobs:
         run: |
           exec > >(tee /tmp/apply.log) 2>&1
           set -u
-          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/p.tgz "https://aka.doubaocdn.com/s/mW7fY9ww0n" || echo 000)
+          code=$(curl -sS -L --retry 3 -w '%{http_code}' -o /tmp/p.tgz "https://aka.doubaocdn.com/s/8Xbjvn63kl" || echo 000)
           echo "http=$code size=$(stat -c%s /tmp/p.tgz 2>/dev/null || echo 0)"
           [ "$code" = "200" ] || { echo "::error::download failed"; exit 1; }
           actual=$(sha256sum /tmp/p.tgz | cut -d' ' -f1)
-          [ "$actual" = "730e6828a861fd98df9b042c3b70567e33522a95021d4e4c0b881d4c7c23e290" ] || { echo "::error::sha $actual"; exit 1; }
+          [ "$actual" = "50714af8bfd8ec700859573a868792fbae562ab13117f19d7660ce4515f1476c" ] || { echo "::error::sha $actual"; exit 1; }
           tar xzf /tmp/p.tgz -C .
+          grep -c "APK64_ASSET" app/src/main/java/xiao/bu/tv/AutoUpdater.java
           git config user.name "cnMeeko"
           git config user.email "cmd086@126.com"
           git add -A
-          git commit -m "fix(easytier): 修正自动连接方法位置（@Override 错位）" || echo nothing
+          git commit -m "fix(ota): ET 版按 ET 包名校验并更新对应位数安装包" || echo nothing
           git push origin HEAD:main || { echo "::error::push failed"; exit 1; }
 
       - name: Report failure
