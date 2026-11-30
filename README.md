@@ -48,10 +48,11 @@
 - **虚拟 IPv4 地址**：留空即走 DHCP，由 EasyTier 服务器自动分配；填写地址（如 `10.144.144.10`）则用这个自定义地址连接，掩码长度默认 `/24`。
 - **网络名称 / 网络密码**：填入要加入的 EasyTier 网络。
 - **初始节点**：最多 3 个，填 `udp://host:11010`、`tcp://host:11010` 这类地址，可增、改、删。
-- 点 **保存并连接** 即写入配置并立即组网，首次连接会在电视上弹一次系统的 VPN 授权框，同意后自动建连；状态行会显示「已连接 + 虚拟 IP + 路由条数」，点击 **诊断日志** 可展开最近 70 条连接日志用于排查。
+- **保存即自动连接**，之后每次打开 App 也会自动连接（前提是已保存过网络名称、且没有手动断开）。首次连接会在电视上弹一次系统 VPN 授权框，同意后自动建连。
+- 点 **保存并连接** 即写入配置并立即组网；状态行会显示「已连接 + 虚拟 IP + 路由条数」，点击 **诊断日志** 可展开最近 70 条连接日志用于排查。
 - **断开** 会停止实例并释放 TUN。
 
-限制：EasyTier 内核要求 Android 5.0（API 21）及以上。Android 4.4 及更老的盒子可以保存配置但无法连接，界面会明确提示。OTA 也做了区分：`-et` 版本读取 `version-et.json` / `version-lite-et.json`，不会被标准版覆盖。
+限制：EasyTier 内核要求 Android 5.0（API 21）及以上。Android 4.4 及更老的盒子可以保存配置但无法连接，界面会明确提示。OTA 也做了区分：标准 32 位读 `version.json` 的 `apk32Url`、标准 64 位读 `apk64Url`，`-et` 版读 `version-et.json` / `version-lite-et.json` 的同名字段，因此 4 个包各自只更新同类型、同位数的安装包（32 位 ET 只会下载 `nTv-et.apk`，64 位 ET 只会下载 `nTv64-et.apk`），不会互相覆盖。
 
 ### 首次启动
 
@@ -116,7 +117,7 @@ TXT 格式按 `频道名,地址` 一行一条，分组用 `分组名,#genre#` �
 
 产物在 `app/build/outputs/apk/arm32/debug/` 与 `app/build/outputs/apk/arm64/debug/`。
 
-本仓库已配置 GitHub Actions（`.github/workflows/android-build.yml`）：推送到 `main` 且改动命中构建路径时自动构建、固定签名重签、生成 `version.json` / `version-lite.json` 并发布到 Release。版本号由 `ci/versioncode.txt`（改动即触发构建）与 `ci/versionname.txt` 控制。
+本仓库已配置 GitHub Actions（`.github/workflows/android-build.yml`）：推送到 `main` 且改动命中构建路径时自动构建、固定签名重签、生成 `version.json` / `version-lite.json`（标准版）与 `version-et.json` / `version-lite-et.json`（EasyTier 版）并发布 4 个 APK 到 Release。版本号由 `ci/versioncode.txt`（改动即触发构建）与 `ci/versionname.txt` 控制。
 
 更多细节见 [使用指南](docs/user-guide.md) 与 [构建说明](docs/building.md)。
 
