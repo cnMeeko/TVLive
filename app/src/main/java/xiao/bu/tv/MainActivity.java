@@ -365,6 +365,14 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
             }
         }
     };
+    private static final long CHANNEL_ACTIONS_TIMEOUT_MS = 5000L;
+    private final Runnable dismissChannelActions = new Runnable() {
+        @Override public void run() {
+            if (channelActionsDialog != null && channelActionsDialog.isShowing()) {
+                channelActionsDialog.dismiss();
+            }
+        }
+    };
     private final Runnable hideBackPrompt = new Runnable() {
         @Override
         public void run() {
@@ -2823,20 +2831,46 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
 
     private void openManagement() {
         if(TvUiPlugin.current()!=null){openTvUiMenu();return;}
-        if(channelActionsDialog!=null&&channelActionsDialog.isShowing())return;
+        if(channelActionsDialog!=null&&channelActionsDialog.isShowing()){scheduleChannelActionsDismiss();return;}
         clearNumericChannelInput();closeChannelList();
         backPrompt.removeCallbacks(hideBackPrompt);backPrompt.setVisibility(View.GONE);
         lastBackPressedAt=0L;
         channelActionsDialog=new android.app.AlertDialog.Builder(this)
                 .setTitle(currentChannel().name)
-                .setItems(new String[]{"网页管理","移除当前频道","恢复已移除频道","停止当前加载/播放"},(dialog,which)->{
+                .setItems(new String[]{"网页管理","移除当前频道","恢复已删除频道","停止当前加载/播放"},(dialog,which)->{
                     if(which==0)openClassicManagement();
                     else if(which==1)confirmRemoveCurrentChannel();
                     else if(which==2)changeRemovedChannels(null,null);
                     else{stopCurrentChannelLoad();openChannelList(true);}
                 }).create();
-        channelActionsDialog.setOnDismissListener(dialog->channelActionsDialog=null);
+        channelActionsDialog.setOnDismissListener(dialog->{
+            root.removeCallbacks(dismissChannelActions);
+            channelActionsDialog=null;
+        });
+        channelActionsDialog.setOnShowListener(dialog->{
+            scheduleChannelActionsDismiss();
+            ListView list=((android.app.AlertDialog)dialog).getListView();
+            if(list==null)return;
+            // 遥控器只要动一下（上下选择、点按）就重新计时 5 秒。
+            list.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
+                @Override public void onItemSelected(AdapterView<?> parent,View view,int position,long id){
+                    scheduleChannelActionsDismiss();
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent){}
+            });
+            list.setOnKeyListener((v,keyCode,event)->{
+                if(event.getAction()==KeyEvent.ACTION_DOWN)scheduleChannelActionsDismiss();
+                return false;
+            });
+            list.setOnHoverListener((v,event)->{scheduleChannelActionsDismiss();return false;});
+        });
         channelActionsDialog.show();
+    }
+
+    private void scheduleChannelActionsDismiss(){
+        if(channelActionsDialog==null)return;
+        root.removeCallbacks(dismissChannelActions);
+        root.postDelayed(dismissChannelActions,CHANNEL_ACTIONS_TIMEOUT_MS);
     }
 
     private void openClassicManagement() {
