@@ -491,7 +491,8 @@ function saveEasyTier() {
     etForm = data.config || etForm;
     renderEasyTierForm();
     renderEasyTierLog(data);
-    toast(ipValue ? "已保存，使用自定义地址连接" : "已保存，等待服务器分配地址");
+    toast(ipValue ? "已保存，使用自定义地址连接"
+      : "已保存：先试 DHCP，20 秒内未分配会自动改用本机固定地址");
     pollEasyTier(30);
   }, 20000);
 }

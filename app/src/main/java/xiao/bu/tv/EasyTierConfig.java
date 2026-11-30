@@ -144,6 +144,43 @@ final class EasyTierConfig {
         return builder.toString();
     }
 
+    /** 留空 DHCP 时的兜底地址：稳定生成 10.144.144.x/24，点击后长期不变。 */
+    static String autoAddress(android.content.Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        int octet = prefs.getInt("auto_ipv4_octet", 0);
+        if (octet < 2 || octet > 254) {
+            String seed = android.provider.Settings.Secure.getString(
+                    context.getContentResolver(), android.provider.Settings.Secure.ANDROID_ID);
+            int hash = seed == null ? 0 : (seed.hashCode() & 0x7fffffff);
+            octet = 2 + (hash % 250);
+            prefs.edit().putInt("auto_ipv4_octet", octet).apply();
+        }
+        return "10.144.144." + octet + "/24";
+    }
+
+    /** 用指定 ip/prefix 生成 TOML（不改动已保存的手动地址配置）。 */
+    String toTomlWithAddress(String instanceName, String addressWithPrefix) {
+        String savedIpv4 = ipv4;
+        int savedPrefix = prefix;
+        try {
+            int slash = addressWithPrefix.indexOf('/');
+            if (slash > 0) {
+                ipv4 = addressWithPrefix.substring(0, slash).trim();
+                try {
+                    prefix = Integer.parseInt(addressWithPrefix.substring(slash + 1).trim());
+                } catch (NumberFormatException invalid) {
+                    prefix = 24;
+                }
+            } else {
+                ipv4 = addressWithPrefix.trim();
+            }
+            return toToml(instanceName);
+        } finally {
+            ipv4 = savedIpv4;
+            prefix = savedPrefix;
+        }
+    }
+
     /** "" when DHCP, otherwise "ip/prefix" used for the TUN address. */
     String staticAddress() {
         if (ipv4 == null || ipv4.trim().length() == 0) return "";

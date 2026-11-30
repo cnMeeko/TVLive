@@ -14,6 +14,7 @@ public class EasyTierService extends VpnService {
     private static final long IP_WAIT_INTERVAL_MS = 500L;
     private static final long IP_WAIT_LIMIT_MS = 150000L;
     private static final long MANUAL_FALLBACK_MS = 8000L;
+    private static final long DHCP_FALLBACK_MS = 20000L;
     private static final long POLL_INTERVAL_MS = 5000L;
 
     private ParcelFileDescriptor tun;
@@ -47,8 +48,9 @@ public class EasyTierService extends VpnService {
         EasyTierConfig config = EasyTierConfig.load(this);
         String toml = config.toToml(EasyTier.INSTANCE);
         String manual = config.staticAddress();
+        final String autoAddress = manual.length() == 0 ? EasyTierConfig.autoAddress(this) : "";
         EasyTier.log("配置: network=" + config.networkName + " nodes=" + config.nodes.size()
-                + " mode=" + (manual.length() > 0 ? "手动 " + manual : "DHCP"));
+                + " mode=" + (manual.length() > 0 ? "手动 " + manual : "DHCP → 失败后自动 " + autoAddress));
         EasyTier.log("子网代理: " + (config.lanCidr == null || config.lanCidr.length() == 0
                 ? "未启用（本机网段为空）" : config.lanCidr));
         int result;
@@ -67,6 +69,7 @@ public class EasyTierService extends VpnService {
         long startedAt = System.currentTimeMillis();
         boolean attached = false;
         boolean dhcpHinted = false;
+        boolean autoFallback = false;
         while (!stopped) {
             EasyTier.Info info = queryInfo();
             if (info != null && info.found) {
@@ -98,12 +101,43 @@ public class EasyTierService extends VpnService {
                     break;
                 }
             }
-            if (manual.length() == 0 && elapsed > 30000L && !dhcpHinted) {
+            if (manual.length() == 0 && !autoFallback && !dhcpHinted
+                    && elapsed > DHCP_FALLBACK_MS + 3000L) {
                 dhcpHinted = true;
                 EasyTier.log("DHCP 30 秒仍未分配虚拟 IP：该网络可能没有 DHCP 服务。"
                         + "请把虚拟 IPv4 改成手动地址（如 10.144.144.10，同网内各设备不能重复）");
                 EasyTier.setState(EasyTier.STATE_CONNECTING,
                         "DHCP 未分配到地址…（如网络没有 DHCP 服务，请改填手动虚拟 IPv4）");
+            }
+            if (manual.length() == 0 && !autoFallback && elapsed > DHCP_FALLBACK_MS) {
+                autoFallback = true;
+                EasyTier.log("DHCP " + (DHCP_FALLBACK_MS / 1000)
+                        + " 秒没有分配地址，改用自动地址 " + autoAddress + " 重新启动实例");
+                try {
+                    EasyTierJNI.deleteNetworkInstance(EasyTier.INSTANCE);
+                } catch (Throwable ignored) {
+                }
+                try {
+                    Thread.sleep(800L);
+                } catch (InterruptedException interrupted) {
+                    return;
+                }
+                String fallbackToml = config.toTomlWithAddress(EasyTier.INSTANCE, autoAddress);
+                int retry;
+                try {
+                    retry = EasyTierJNI.runNetworkInstance(fallbackToml);
+                } catch (Throwable error) {
+                    fail("改用自动地址启动失败: " + describe(error));
+                    return;
+                }
+                if (retry != 0) {
+                    fail("改用自动地址启动失败(" + retry + "): " + lastError());
+                    return;
+                }
+                EasyTier.setState(EasyTier.STATE_CONNECTING,
+                        "DHCP 未分配到地址，已改用自动地址 " + autoAddress);
+                startedAt = System.currentTimeMillis();
+                continue;
             }
             if (elapsed > IP_WAIT_LIMIT_MS) {
                 fail(manual.length() == 0

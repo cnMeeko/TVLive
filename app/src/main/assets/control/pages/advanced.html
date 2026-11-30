@@ -73,7 +73,7 @@
             <span class="et-slash">/</span>
             <input id="etPrefix" type="number" min="1" max="32" step="1" value="24" aria-label="子网掩码长度" oninput="updateEasyTierIpv4()" />
           </div>
-          <div class="hint">留空由 EasyTier 服务器自动分配（DHCP）；填写则为自定义地址，例如 10.144.144.10。若所在网络没有 DHCP 服务，留空会一直等不到地址，请改填手动地址（同网内每台设备不能重复）。</div>
+          <div class="hint">留空 = 自动：先向网络的 DHCP 申请地址，20 秒内拿不到会自动改用本机固定地址（10.144.144.x/24，每台设备不同）。也可以直接填手动地址，例如 10.144.144.10。</div>
         </div>
         <div class="et-field">
           <label for="etLanCidr">本机网段（子网代理）</label>
@@ -217,7 +217,7 @@
     <div id="message" class="message"></div>
     <script src="/js/navigation.js?v=20261030-ui"></script>
     <script src="/js/common.js?v=20261030-ui"></script>
-    <script src="/js/pages/advanced.js?v=et-subnet2"></script>
+    <script src="/js/pages/advanced.js?v=et-subnet3"></script>
   <script src="/js/ui.js?v=20261030-ui"></script>
 </body>
 </html>
