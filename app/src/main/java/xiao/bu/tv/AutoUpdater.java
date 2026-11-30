@@ -320,10 +320,20 @@ final class AutoUpdater {
                         ? Build.SUPPORTED_64_BIT_ABIS : null);
         String urlField = architectureUpgrade ? "apk64Url" : BuildConfig.UPDATE_APK_URL_FIELD;
         String shaField = architectureUpgrade ? "sha25664" : BuildConfig.UPDATE_SHA256_FIELD;
-        String apkAsset = architectureUpgrade ? APK64_ASSET : APK32_ASSET;
+        // 64 位包自己也要按 64 位资产名校验，否则 64 位端会误报「APK 地址错误」。
+        boolean wants64 = architectureUpgrade || "arm64".equals(BuildConfig.FLAVOR)
+                || "ntvBro64".equals(BuildConfig.FLAVOR);
+        String apkAsset = wants64 ? APK64_ASSET : APK32_ASSET;
         String apkUrl = object.optString(urlField, "").trim();
+        if (apkUrl.length() == 0 && !"apkUrl".equals(urlField)) {
+            // 清单里只给了通用字段时也能用。
+            apkUrl = object.optString("apkUrl", "").trim();
+        }
         String sha256 = object.optString(shaField, "")
                 .trim().toLowerCase(Locale.US);
+        if (sha256.length() == 0) {
+            sha256 = object.optString("sha256", "").trim().toLowerCase(Locale.US);
+        }
         String releaseNotes = object.optString("releaseNotes", "").trim();
         if (versionCode < 1 || versionName.length() == 0) {
             throw new JSONException("Invalid version metadata");
@@ -333,8 +343,7 @@ final class AutoUpdater {
         }
         apkUrl = validatedGithubUrl(apkUrl);
         String displayAsset = "ntvFull".equals(BuildConfig.FLAVOR) ? "网页电视全量.apk"
-                : architectureUpgrade || "arm64".equals(BuildConfig.FLAVOR) || "ntvBro64".equals(BuildConfig.FLAVOR)
-                ? "网页电视64位.apk" : "x86".equals(BuildConfig.FLAVOR)
+                : wants64 ? "网页电视64位.apk" : "x86".equals(BuildConfig.FLAVOR)
                 ? "网页电视x86.apk" : "网页电视32位.apk";
         apkAsset = validatedApkFilename(apkUrl, apkAsset, displayAsset);
         if (!sha256.matches("[0-9a-f]{64}")) {
@@ -350,7 +359,7 @@ final class AutoUpdater {
             String path = new URL(apkUrl).getPath();
             String file = java.net.URLDecoder.decode(path.substring(path.lastIndexOf('/') + 1), "UTF-8");
             if (!file.equalsIgnoreCase(expected) && !file.equals(displayAsset)) {
-                throw new JSONException("Wrong APK URL for " + expected);
+                throw new JSONException("APK 地址不匹配：期望 " + expected + "，实际拿到 " + file);
             }
             // Preserve the manifest's case: GitHub asset paths are case-sensitive.
             return file;
