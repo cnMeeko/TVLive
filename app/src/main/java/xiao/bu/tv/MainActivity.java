@@ -1466,7 +1466,6 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         }
     }
 
-    @Override
     private boolean autoEasyTierTried;
 
     private void maybeAutoConnectEasyTier() {
@@ -1480,6 +1479,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         }
     }
 
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedWebResources.install(this);
