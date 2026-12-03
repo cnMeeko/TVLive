@@ -164,6 +164,11 @@ final class PlaylistManager {
 
     boolean isFavoritesGroupVisible() { return preferences.getBoolean(FAVORITES_GROUP_VISIBLE, true); }
 
+    synchronized void syncFavoritesGroupVisible(boolean visible) {
+        if (preferences.getBoolean(FAVORITES_GROUP_VISIBLE, true) == visible) return;
+        preferences.edit().putBoolean(FAVORITES_GROUP_VISIBLE, visible).apply();
+    }
+
     synchronized ChannelCatalog.Group[] updateFavoritesGroupVisible(boolean visible) throws IOException {
         if (!preferences.edit().putBoolean(FAVORITES_GROUP_VISIBLE, visible).commit())
             throw new IOException("收藏分组设置保存失败，请重试");

@@ -1801,6 +1801,7 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
         refreshUiScaleForViewport(root.getWidth(), root.getHeight(), true);
         remoteInputMode = hasTelevisionUi();
         playlistManager = new PlaylistManager(this);
+        playlistManager.syncFavoritesGroupVisible(epgShowFavorite);
         playlistManager.setMergeSameChannelLines(mergeSameChannelLines);
         loadFavoriteChannels(preferences);
         final LastChannelSnapshot startupSnapshot = loadLastChannelSnapshot(preferences);
@@ -6202,8 +6203,11 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
             SharedPreferences.Editor editor=getSharedPreferences(PREFERENCES,MODE_PRIVATE).edit();
             if(request.has("epgShowLogos")){epgShowLogos=request.optBoolean("epgShowLogos",false);editor.putBoolean("epg_show_logos",epgShowLogos);}
             if(request.has("epgDatePicker")){epgDatePicker=request.optBoolean("epgDatePicker",false);editor.putBoolean("epg_date_picker",epgDatePicker);}
-            if(request.has("epgShowFavorite")){epgShowFavorite=request.optBoolean("epgShowFavorite",true);editor.putBoolean("epg_show_favorite",epgShowFavorite);}
-            editor.apply();runOnUiThread(()->refreshEpgViews());
+            boolean favoritesVisibilityChanged=false;
+            if(request.has("epgShowFavorite")){epgShowFavorite=request.optBoolean("epgShowFavorite",true);editor.putBoolean("epg_show_favorite",epgShowFavorite);favoritesVisibilityChanged=true;}
+            editor.apply();
+            if(favoritesVisibilityChanged)applyPlaylistGroupVisibility(playlistManager.updateFavoritesGroupVisible(epgShowFavorite));
+            runOnUiThread(()->refreshEpgViews());
         }
         if (request.has("epgEnabled")) {
             epgEnabled = request.optBoolean("epgEnabled", true);
@@ -6429,8 +6433,13 @@ public final class MainActivity extends Activity implements TvUiPlugin.Listener,
             message = "频道分组设置已保存";
         }
         if (request.has("showFavoritesGroup")) {
-            applyPlaylistGroupVisibility(playlistManager.updateFavoritesGroupVisible(request.getBoolean("showFavoritesGroup")));
-            message = "收藏分组显示设置已保存";
+            final boolean favoritesVisible = request.getBoolean("showFavoritesGroup");
+            epgShowFavorite = favoritesVisible;
+            getSharedPreferences(PREFERENCES, MODE_PRIVATE).edit()
+                    .putBoolean("epg_show_favorite", favoritesVisible).apply();
+            applyPlaylistGroupVisibility(playlistManager.updateFavoritesGroupVisible(favoritesVisible));
+            runOnUiThread(() -> { if (!isFinishing()) applyEpgEnabled(); });
+            message = favoritesVisible ? "已显示收藏分组与收藏按钮" : "已隐藏收藏分组与收藏按钮";
         }
         if (request.has("playlistGroupOrder")) {
             final ChannelCatalog.Group[] customGroups = playlistManager.updateGroupOrder(
