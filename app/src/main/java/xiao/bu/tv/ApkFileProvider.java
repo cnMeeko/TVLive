@@ -28,6 +28,28 @@ public final class ApkFileProvider extends ContentProvider {
         return base == null ? null : new File(base, PATH_UPDATES);
     }
 
+    /** Copies an APK whose file name is outside the installer whitelist to an accepted name. */
+    static File stageCopyForInstall(Context context, File source) throws IOException {
+        File directory = updateDirectory(context);
+        if (directory == null || (!directory.isDirectory() && !directory.mkdirs())) {
+            throw new IOException("设备无法创建 APK 接收目录");
+        }
+        long id = System.currentTimeMillis();
+        File destination = new File(directory, "received-" + id + ".apk");
+        while (destination.exists()) destination = new File(directory, "received-" + (++id) + ".apk");
+        try (java.io.FileInputStream input = new java.io.FileInputStream(source);
+                java.io.FileOutputStream output = new java.io.FileOutputStream(destination)) {
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            output.getFD().sync();
+        } catch (IOException error) {
+            destination.delete();
+            throw error;
+        }
+        return destination;
+    }
+
     static Uri uriForFile(Context context, File file) throws IOException {
         File directory = updateDirectory(context);
         if (directory == null || !directory.getCanonicalFile().equals(
@@ -126,6 +148,9 @@ public final class ApkFileProvider extends ContentProvider {
     }
 
     private static boolean isAllowedName(String name) {
-        return name != null && name.matches("(?:nTv(?:64)?|received)-[0-9]+\\.apk");
+        // Update packages are saved as <asset>-<versionCode>.apk, so EasyTier
+        // releases produce nTv-et-40.apk / nTv64-et-40.apk. Those must stay
+        // readable, otherwise the installer gets no content URI at all.
+        return name != null && name.matches("(?:nTv(?:64)?(?:-et)?|received)-[0-9]+\\.apk");
     }
 }

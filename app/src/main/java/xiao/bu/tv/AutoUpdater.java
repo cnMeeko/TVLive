@@ -666,12 +666,26 @@ final class AutoUpdater {
                 AppLog.w(TAG, "没有系统安装器，改为手动安装: " + manualPath);
             }
         } catch (Exception error) {
+            // Keep a file-manager visible copy even when the intent route breaks,
+            // so a failed installer launch never leaves the user without options.
+            File exported = ApkTransferInstaller.exportForManualInstall(activity, apk);
+            String manualPath = exported == null ? "" : exported.getAbsolutePath();
+            String message = manualPath.length() == 0
+                    ? "无法打开安装器：" + readableMessage(error) + "，可重试安装"
+                    : "无法打开安装器：" + readableMessage(error) + "。\n更新包已保存到：\n"
+                    + manualPath + "\n请用文件管理器手动安装";
             if ("ready".equals(liteState)) {
-                liteMessage = "无法打开安装器：" + readableMessage(error) + "，可重试安装";
+                liteState = "ready";
+                liteMessage = message;
                 notifyLite();
             }
-            AppLog.e(TAG, "Unable to launch package installer", error);
-            Toast.makeText(activity, R.string.update_install_failed, Toast.LENGTH_LONG).show();
+            AppLog.e(TAG, "Unable to launch package installer: " + readableMessage(error), error
+                );
+            if (manualPath.length() == 0) {
+                Toast.makeText(activity, R.string.update_install_failed, Toast.LENGTH_LONG).show();
+            } else {
+                showManualInstallHint(message);
+            }
         }
     }
 

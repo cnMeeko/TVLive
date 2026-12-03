@@ -101,7 +101,15 @@ final class ApkTransferInstaller {
      */
     static String launchInstaller(Activity activity, File apk) throws IOException {
         android.content.pm.PackageManager pm = activity.getPackageManager();
-        Uri contentUri = ApkFileProvider.uriForFile(activity, apk);
+        Uri contentUri;
+        try {
+            contentUri = ApkFileProvider.uriForFile(activity, apk);
+        } catch (IOException naming) {
+            // Release assets such as nTv-et-<code>.apk are valid packages but not
+            // every historical name is whitelisted; hand the installer a staged copy.
+            File staged = ApkFileProvider.stageCopyForInstall(activity, apk);
+            contentUri = ApkFileProvider.uriForFile(activity, staged);
+        }
         java.util.List<Intent> candidates = new java.util.ArrayList<Intent>();
 
         if (Build.VERSION.SDK_INT < 24) {
@@ -145,7 +153,18 @@ final class ApkTransferInstaller {
 
         for (Intent candidate : candidates) {
             try {
-                if (pm.resolveActivity(candidate, 0) == null) continue;
+                android.content.pm.ResolveInfo resolved = pm.resolveActivity(candidate, 0);
+                if (resolved == null || resolved.activityInfo == null) continue;
+                if (contentUri.getScheme().equals(candidate.getData().getScheme())) {
+                    // Some OEM installers ignore FLAG_GRANT_READ_URI_PERMISSION on
+                    // activity intents; grant directly and carry the URI in clipData.
+                    try {
+                        activity.grantUriPermission(resolved.activityInfo.packageName,
+                                contentUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (Throwable ignored) {
+                    }
+                    candidate.setClipData(android.content.ClipData.newRawUri("", contentUri));
+                }
                 candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 activity.startActivity(candidate);
                 AppLog.i("ApkInstaller", "安装器已唤起: " + candidate);
@@ -161,7 +180,7 @@ final class ApkTransferInstaller {
     }
 
     /** Copies the update to a user-writable, file-manager visible directory. */
-    private static File exportForManualInstall(Activity activity, File apk) {
+    static File exportForManualInstall(Activity activity, File apk) {
         File directory = null;
         if (Build.VERSION.SDK_INT <= 28) {
             // Android 9 及以下可以直接写公共 Download 目录，文件管理器一定看得到。
